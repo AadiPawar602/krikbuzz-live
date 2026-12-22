@@ -1,27 +1,51 @@
-
 package com.krikbuzz.backend.repository;
 
 import com.krikbuzz.backend.entity.Ball;
+
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
 
 public interface BallRepository extends JpaRepository<Ball, Long> {
 
-    List<Ball> findByMatch_IdOrderBySeqAsc(Long matchId);
+        // All deliveries, ordered by global sequence.
+        List<Ball> findByMatch_IdOrderBySeqAsc(Long matchId);
 
-    List<Ball> findByMatch_IdAndSeqGreaterThanOrderBySeqAsc(
-            Long matchId,
-            Long seq);
+        // Deliveries after a given sequence (WebSocket replay).
+        List<Ball> findByMatch_IdAndSeqGreaterThanOrderBySeqAsc(
+                        Long matchId,
+                        Long seq);
 
-    Optional<Ball> findTopByMatch_IdOrderBySeqDesc(Long matchId);
+        // Latest delivery across all cycles.
+        Optional<Ball> findTopByMatch_IdOrderBySeqDesc(Long matchId);
 
-    long countByMatch_IdAndInningsAndLegalDeliveryTrue(
-            Long matchId,
-            Integer innings);
+        List<Ball> findTop12ByMatch_IdOrderBySeqDesc(Long matchId);
 
-    long countByMatch_IdAndInningsAndWicketTrue(
-            Long matchId,
-            Integer innings);
+        // Legal balls in a particular cycle and innings.
+        long countByMatch_IdAndCycleNumberAndInningsAndLegalDeliveryTrue(
+                        Long matchId,
+                        Integer cycleNumber,
+                        Integer innings);
+
+        // Wickets in a particular cycle and innings.
+        long countByMatch_IdAndCycleNumberAndInningsAndWicketTrue(
+                        Long matchId,
+                        Integer cycleNumber,
+                        Integer innings);
+
+        // Total runs in a particular cycle and innings.
+        @Query("""
+                        SELECT COALESCE(SUM(b.totalRuns), 0)
+                        FROM Ball b
+                        WHERE b.match.id = :matchId
+                        AND b.cycleNumber = :cycleNumber
+                        AND b.innings = :innings
+                        """)
+        long getTotalRuns(
+                        @Param("matchId") Long matchId,
+                        @Param("cycleNumber") Integer cycleNumber,
+                        @Param("innings") Integer innings);
 }

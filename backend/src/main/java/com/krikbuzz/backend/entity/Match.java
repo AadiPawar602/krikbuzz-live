@@ -31,6 +31,9 @@ public class Match {
     @Column(nullable = false)
     private Integer currentInnings = 1;
 
+    @Column(nullable = false)
+    private Integer currentCycle = 1;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -72,6 +75,10 @@ public class Match {
         return currentInnings;
     }
 
+    public Integer getCurrentCycle() {
+        return currentCycle;
+    }
+
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
@@ -98,5 +105,9 @@ public class Match {
 
     public void setCurrentInnings(Integer currentInnings) {
         this.currentInnings = currentInnings;
+    }
+
+    public void setCurrentCycle(Integer currentCycle) {
+        this.currentCycle = currentCycle;
     }
 }

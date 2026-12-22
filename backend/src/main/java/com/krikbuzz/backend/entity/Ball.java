@@ -19,6 +19,9 @@ public class Ball {
     private Match match;
 
     @Column(nullable = false)
+    private Integer cycleNumber = 1;
+
+    @Column(nullable = false)
     private Long seq;
 
     @Column(nullable = false)
@@ -56,6 +59,10 @@ public class Ball {
 
     public Long getId() {
         return id;
+    }
+
+    public Integer getCycleNumber() {
+        return cycleNumber;
     }
 
     public Match getMatch() {
@@ -104,6 +111,10 @@ public class Ball {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public void setCycleNumber(Integer cycleNumber) {
+        this.cycleNumber = cycleNumber;
     }
 
     public void setMatch(Match match) {

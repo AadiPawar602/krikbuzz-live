@@ -10,20 +10,27 @@ import com.krikbuzz.backend.repository.MatchRepository;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class CricketSimulatorService {
 
+    private static final int MAX_OVERS = 20;
+    private static final int MAX_WICKETS = 10;
+
     private final MatchRepository matchRepository;
     private final BallRepository ballRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public CricketSimulatorService(
             MatchRepository matchRepository,
-            BallRepository ballRepository) {
+            BallRepository ballRepository,
+            ApplicationEventPublisher eventPublisher) {
         this.matchRepository = matchRepository;
         this.ballRepository = ballRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Scheduled(fixedDelay = 3000, initialDelay = 3000)
@@ -40,22 +47,43 @@ public class CricketSimulatorService {
 
         Long matchId = match.getId();
         Integer innings = match.getCurrentInnings();
+        Integer cycleNumber = match.getCurrentCycle();
 
-        // Get the next sequence number.
+        long legalBalls = ballRepository
+                .countByMatch_IdAndCycleNumberAndInningsAndLegalDeliveryTrue(
+                        matchId, cycleNumber, innings);
+
+        long wickets = ballRepository
+                .countByMatch_IdAndCycleNumberAndInningsAndWicketTrue(
+                        matchId, cycleNumber, innings);
+
+        // Check whether the current innings has finished.
+        if (legalBalls >= MAX_OVERS * 6 || wickets >= MAX_WICKETS) {
+
+            if (innings == 1) {
+                match.setCurrentInnings(2);
+
+                System.out.println(
+                        "First innings completed. Starting second innings.");
+
+            } else {
+                match.setCurrentInnings(1);
+                match.setCurrentCycle(cycleNumber + 1);
+
+                System.out.println(
+                        "Match cycle completed. Starting cycle "
+                                + (cycleNumber + 1));
+            }
+
+            matchRepository.save(match);
+            return;
+        }
+
+        // Global sequence: never reset between innings or cycles.
         long seq = ballRepository
                 .findTopByMatch_IdOrderBySeqDesc(matchId)
                 .map(ball -> ball.getSeq() + 1)
                 .orElse(1L);
-
-        // Count legal deliveries in the current innings.
-        long legalBalls = ballRepository
-                .countByMatch_IdAndInningsAndLegalDeliveryTrue(
-                        matchId, innings);
-
-        // Count wickets in the current innings.
-        long wickets = ballRepository
-                .countByMatch_IdAndInningsAndWicketTrue(
-                        matchId, innings);
 
         int overNumber = (int) (legalBalls / 6) + 1;
         int ballNumber = (int) (legalBalls % 6) + 1;
@@ -70,21 +98,19 @@ public class CricketSimulatorService {
 
         int outcome = random.nextInt(100);
 
-        // Wide or no-ball: does not count as a legal delivery.
         if (outcome < 5) {
 
+            // Wide: one extra run, not a legal delivery.
             extraRuns = 1;
             legalDelivery = false;
 
-        } else if (outcome < 10 && wickets < 10) {
+        } else if (outcome < 10 && wickets < MAX_WICKETS) {
 
-            // Wicket.
             wicket = true;
             wicketType = "BOWLED";
 
         } else {
 
-            // Normal delivery.
             int runs = random.nextInt(100);
 
             if (runs < 30) {
@@ -104,11 +130,11 @@ public class CricketSimulatorService {
 
         int totalRuns = batterRuns + extraRuns;
 
-        // Create the delivery record.
         Ball ball = new Ball();
 
         ball.setMatch(match);
         ball.setSeq(seq);
+        ball.setCycleNumber(cycleNumber);
         ball.setInnings(innings);
         ball.setOverNumber(overNumber);
         ball.setBallNumber(ballNumber);
@@ -119,11 +145,13 @@ public class CricketSimulatorService {
         ball.setLegalDelivery(legalDelivery);
         ball.setWicketType(wicketType);
 
-        // Persist delivery in MySQL.
-        ballRepository.save(ball);
+        Ball savedBall = ballRepository.save(ball);
+
+        eventPublisher.publishEvent(new BallSavedEvent(savedBall));
 
         System.out.println(
-                "Ball saved | Match: demo"
+                "Ball saved | Cycle: " + cycleNumber
+                        + " | Innings: " + innings
                         + " | Seq: " + seq
                         + " | Over: " + overNumber
                         + " | Ball: " + ballNumber
