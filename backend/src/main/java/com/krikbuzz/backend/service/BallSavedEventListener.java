@@ -1,4 +1,3 @@
-
 package com.krikbuzz.backend.service;
 
 import org.springframework.stereotype.Component;
@@ -8,16 +7,21 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Component
 public class BallSavedEventListener {
 
-    private final BallWebSocketPublisher ballWebSocketPublisher;
+    private final BallWebSocketPublisher publisher;
+    private final PredictionScoringService predictionScoringService;
 
     public BallSavedEventListener(
-            BallWebSocketPublisher ballWebSocketPublisher) {
-        this.ballWebSocketPublisher = ballWebSocketPublisher;
+            BallWebSocketPublisher publisher,
+            PredictionScoringService predictionScoringService) {
+        this.publisher = publisher;
+        this.predictionScoringService = predictionScoringService;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleBallSaved(BallSavedEvent event) {
 
-        ballWebSocketPublisher.publish(event.ball());
+        predictionScoringService.scoreCompletedOver(event.ball());
+
+        publisher.publish(event.ball());
     }
 }

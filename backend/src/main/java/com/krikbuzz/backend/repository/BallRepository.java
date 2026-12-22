@@ -36,6 +36,32 @@ public interface BallRepository extends JpaRepository<Ball, Long> {
                         Integer cycleNumber,
                         Integer innings);
 
+        long countByMatch_IdAndCycleNumberAndInningsAndOverNumber(
+                        Long matchId,
+                        Integer cycleNumber,
+                        Integer innings,
+                        Integer overNumber);
+
+        long countByMatch_IdAndCycleNumberAndInningsAndOverNumberAndLegalDeliveryTrue(
+                        Long matchId,
+                        Integer cycleNumber,
+                        Integer innings,
+                        Integer overNumber);
+
+        @Query("""
+                        SELECT COALESCE(SUM(b.totalRuns), 0)
+                        FROM Ball b
+                        WHERE b.match.id = :matchId
+                        AND b.cycleNumber = :cycleNumber
+                        AND b.innings = :innings
+                        AND b.overNumber = :overNumber
+                        """)
+        long getOverRuns(
+                        @Param("matchId") Long matchId,
+                        @Param("cycleNumber") Integer cycleNumber,
+                        @Param("innings") Integer innings,
+                        @Param("overNumber") Integer overNumber);
+
         // Total runs in a particular cycle and innings.
         @Query("""
                         SELECT COALESCE(SUM(b.totalRuns), 0)
