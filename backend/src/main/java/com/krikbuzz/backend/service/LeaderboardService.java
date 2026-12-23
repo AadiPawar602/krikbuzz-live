@@ -18,74 +18,75 @@ import java.util.Map;
 @Service
 public class LeaderboardService {
 
-    private final MatchRepository matchRepository;
-    private final PredictionRepository predictionRepository;
+        private final MatchRepository matchRepository;
+        private final PredictionRepository predictionRepository;
 
-    public LeaderboardService(
-            MatchRepository matchRepository,
-            PredictionRepository predictionRepository) {
-        this.matchRepository = matchRepository;
-        this.predictionRepository = predictionRepository;
-    }
-
-    @Transactional(readOnly = true)
-    public List<LeaderboardResponse> getLeaderboard(String matchCode) {
-
-        Match match = matchRepository.findByMatchCode(matchCode)
-                .orElseThrow(() -> new IllegalArgumentException("Match not found"));
-
-        List<Prediction> predictions = predictionRepository.findByMatch_Id(match.getId());
-
-        Map<Long, List<Prediction>> predictionsByUser = new HashMap<>();
-
-        for (Prediction prediction : predictions) {
-            Long userId = prediction.getUser().getId();
-
-            predictionsByUser
-                    .computeIfAbsent(userId, key -> new java.util.ArrayList<>())
-                    .add(prediction);
+        public LeaderboardService(
+                        MatchRepository matchRepository,
+                        PredictionRepository predictionRepository) {
+                this.matchRepository = matchRepository;
+                this.predictionRepository = predictionRepository;
         }
 
-        List<LeaderboardResponse> leaderboard = predictionsByUser.values()
-                .stream()
-                .map(userPredictions -> {
+        @Transactional(readOnly = true)
+        public List<LeaderboardResponse> getLeaderboard(Long matchId) {
 
-                    User user = userPredictions.get(0).getUser();
+                Match match = matchRepository.findById(matchId)
+                                .orElseThrow(() -> new IllegalArgumentException("Match not found"));
 
-                    int totalPoints = userPredictions.stream()
-                            .mapToInt(Prediction::getPoints)
-                            .sum();
+                List<Prediction> predictions = predictionRepository.findByMatch_Id(match.getId());
 
-                    int correctPredictions = (int) userPredictions.stream()
-                            .filter(prediction -> prediction.getPoints() == 10)
-                            .count();
+                Map<Long, List<Prediction>> predictionsByUser = new HashMap<>();
 
-                    return new LeaderboardResponse(
-                            user.getId(),
-                            user.getName(),
-                            totalPoints,
-                            correctPredictions,
-                            userPredictions.size(),
-                            0);
-                })
-                .sorted(
-                        Comparator.comparingInt(
-                                LeaderboardResponse::totalPoints).reversed()
-                                .thenComparing(
-                                        Comparator.comparingInt(
-                                                LeaderboardResponse::correctPredictions).reversed()))
-                .toList();
+                for (Prediction prediction : predictions) {
+                        Long userId = prediction.getUser().getId();
 
-        java.util.concurrent.atomic.AtomicInteger rank = new java.util.concurrent.atomic.AtomicInteger(1);
+                        predictionsByUser
+                                        .computeIfAbsent(userId, key -> new java.util.ArrayList<>())
+                                        .add(prediction);
+                }
 
-        return leaderboard.stream()
-                .map(entry -> new LeaderboardResponse(
-                        entry.userId(),
-                        entry.name(),
-                        entry.totalPoints(),
-                        entry.correctPredictions(),
-                        entry.totalPredictions(),
-                        rank.getAndIncrement()))
-                .toList();
-    }
+                List<LeaderboardResponse> leaderboard = predictionsByUser.values()
+                                .stream()
+                                .map(userPredictions -> {
+
+                                        User user = userPredictions.get(0).getUser();
+
+                                        int totalPoints = userPredictions.stream()
+                                                        .mapToInt(Prediction::getPoints)
+                                                        .sum();
+
+                                        int correctPredictions = (int) userPredictions.stream()
+                                                        .filter(prediction -> prediction.getPoints() == 10)
+                                                        .count();
+
+                                        return new LeaderboardResponse(
+                                                        user.getId(),
+                                                        user.getName(),
+                                                        totalPoints,
+                                                        correctPredictions,
+                                                        userPredictions.size(),
+                                                        0);
+                                })
+                                .sorted(
+                                                Comparator.comparingInt(
+                                                                LeaderboardResponse::totalPoints).reversed()
+                                                                .thenComparing(
+                                                                                Comparator.comparingInt(
+                                                                                                LeaderboardResponse::correctPredictions)
+                                                                                                .reversed()))
+                                .toList();
+
+                java.util.concurrent.atomic.AtomicInteger rank = new java.util.concurrent.atomic.AtomicInteger(1);
+
+                return leaderboard.stream()
+                                .map(entry -> new LeaderboardResponse(
+                                                entry.userId(),
+                                                entry.name(),
+                                                entry.totalPoints(),
+                                                entry.correctPredictions(),
+                                                entry.totalPredictions(),
+                                                rank.getAndIncrement()))
+                                .toList();
+        }
 }

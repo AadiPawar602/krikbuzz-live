@@ -26,23 +26,39 @@ public class PredictionScoringService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void scoreCompletedOver(Ball ball) {
-        if (!Boolean.TRUE.equals(ball.getLegalDelivery())) {
-            return;
-        }
 
         Long matchId = ball.getMatch().getId();
         Integer cycleNumber = ball.getCycleNumber();
         Integer innings = ball.getInnings();
         Integer overNumber = ball.getOverNumber();
 
-        long legalBalls = ballRepository
+        // Count legal deliveries in this over.
+        long legalBallsInOver = ballRepository
                 .countByMatch_IdAndCycleNumberAndInningsAndOverNumberAndLegalDeliveryTrue(
                         matchId,
                         cycleNumber,
                         innings,
                         overNumber);
 
-        if (legalBalls < 6) {
+        // Check whether the innings has ended.
+        long totalLegalBalls = ballRepository
+                .countByMatch_IdAndCycleNumberAndInningsAndLegalDeliveryTrue(
+                        matchId,
+                        cycleNumber,
+                        innings);
+
+        long totalWickets = ballRepository
+                .countByMatch_IdAndCycleNumberAndInningsAndWicketTrue(
+                        matchId,
+                        cycleNumber,
+                        innings);
+
+        boolean overCompleted = legalBallsInOver >= 6;
+        boolean inningsCompleted = totalWickets >= 10
+                || totalLegalBalls >= 120;
+
+        // Do not score an unfinished over.
+        if (!overCompleted && !inningsCompleted) {
             return;
         }
 
@@ -57,6 +73,7 @@ public class PredictionScoringService {
             return;
         }
 
+        // Calculate actual runs, including extras.
         long totalRuns = ballRepository.getOverRuns(
                 matchId,
                 cycleNumber,
@@ -65,6 +82,7 @@ public class PredictionScoringService {
 
         String actualBucket = getBucket(totalRuns);
 
+        // Award points to every prediction.
         for (Prediction prediction : predictions) {
             int points = calculatePoints(
                     prediction.getBucket(),

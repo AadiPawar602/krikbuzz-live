@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/matches/{matchCode}/leaderboard")
+@RequestMapping("/api/matches/{matchId}/leaderboard")
 public class LeaderboardController {
 
     private final LeaderboardService leaderboardService;
@@ -19,7 +19,8 @@ public class LeaderboardController {
 
     @GetMapping
     public List<LeaderboardResponse> getLeaderboard(
-            @PathVariable String matchCode) {
-        return leaderboardService.getLeaderboard(matchCode);
+            @PathVariable Long matchId) {
+
+        return leaderboardService.getLeaderboard(matchId);
     }
 }

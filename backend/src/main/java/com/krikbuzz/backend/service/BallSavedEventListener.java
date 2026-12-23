@@ -1,3 +1,4 @@
+
 package com.krikbuzz.backend.service;
 
 import org.springframework.stereotype.Component;
@@ -22,8 +23,10 @@ public class BallSavedEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleBallSaved(BallSavedEvent event) {
 
-        predictionScoringService.scoreCompletedOver(event.ball());
-
+        // Publish the ball immediately to connected fans.
         publisher.publish(event.ball());
+
+        // Score predictions after publishing the live update.
+        predictionScoringService.scoreCompletedOver(event.ball());
     }
 }

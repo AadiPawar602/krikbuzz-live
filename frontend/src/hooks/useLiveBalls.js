@@ -1,9 +1,10 @@
+
 import { useEffect, useRef, useState } from "react";
 import { connectBallSocket } from "../services/ballSocket";
 
 const API_URL = "http://localhost:8080/api";
 
-export function useLiveBalls(matchCode) {
+export function useLiveBalls(matchCode, onBallReceived) {
     const [balls, setBalls] = useState([]);
     const [connected, setConnected] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -26,7 +27,6 @@ export function useLiveBalls(matchCode) {
 
         const initializeLiveFeed = async () => {
             try {
-                // 1. Fetch all available matches.
                 const matchesResponse = await fetch(`${API_URL}/matches`);
 
                 if (!matchesResponse.ok) {
@@ -35,7 +35,6 @@ export function useLiveBalls(matchCode) {
 
                 const matches = await matchesResponse.json();
 
-                // 2. Find the match using its matchCode.
                 const match = matches.find(
                     (item) => item.matchCode === matchCode
                 );
@@ -44,7 +43,6 @@ export function useLiveBalls(matchCode) {
                     throw new Error(`Match not found: ${matchCode}`);
                 }
 
-                // 3. Fetch the recent balls.
                 const ballsResponse = await fetch(
                     `${API_URL}/matches/${matchCode}/balls/recent`
                 );
@@ -57,17 +55,14 @@ export function useLiveBalls(matchCode) {
 
                 if (cancelled) return;
 
-                // 4. Sort balls by increasing sequence.
                 const orderedBalls = [...recentBalls].sort(
                     (a, b) => Number(a.seq) - Number(b.seq)
                 );
 
-                // 5. Remember already loaded sequence numbers.
                 orderedBalls.forEach((ball) => {
                     seenSeqRef.current.add(Number(ball.seq));
                 });
 
-                // 6. Store the latest sequence number.
                 lastSeqRef.current = orderedBalls.reduce(
                     (max, ball) => Math.max(max, Number(ball.seq)),
                     0
@@ -76,7 +71,6 @@ export function useLiveBalls(matchCode) {
                 setBalls(orderedBalls);
                 setLoading(false);
 
-                // 7. Connect using the numeric database match ID.
                 disconnect = connectBallSocket({
                     matchId: match.id,
 
@@ -87,7 +81,6 @@ export function useLiveBalls(matchCode) {
 
                         if (!Number.isInteger(seq) || seq <= 0) return;
 
-                        // Ignore duplicate messages.
                         if (seenSeqRef.current.has(seq)) return;
 
                         seenSeqRef.current.add(seq);
@@ -97,7 +90,6 @@ export function useLiveBalls(matchCode) {
                             seq
                         );
 
-                        // Add the new ball and retain the latest 50.
                         setBalls((previousBalls) =>
                             [...previousBalls, ball]
                                 .sort(
@@ -106,6 +98,9 @@ export function useLiveBalls(matchCode) {
                                 )
                                 .slice(-50)
                         );
+
+                        // Notify the scoreboard when a new ball arrives.
+                        onBallReceived?.(ball);
                     },
 
                     onConnected: () => {
@@ -140,7 +135,7 @@ export function useLiveBalls(matchCode) {
             setConnected(false);
         };
 
-    }, [matchCode]);
+    }, [matchCode, onBallReceived]);
 
     return {
         balls,

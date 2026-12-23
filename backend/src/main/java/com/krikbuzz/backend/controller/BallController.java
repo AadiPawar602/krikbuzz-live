@@ -26,12 +26,13 @@ public class BallController {
                 this.ballRepository = ballRepository;
         }
 
-        @GetMapping("/{matchCode}/balls")
+        // Get all balls after a given sequence number using numeric match ID.
+        @GetMapping("/{matchId}/balls")
         public BallsResponse getBalls(
-                        @PathVariable String matchCode,
+                        @PathVariable Long matchId,
                         @RequestParam(defaultValue = "0") Long since) {
 
-                Match match = matchRepository.findByMatchCode(matchCode)
+                Match match = matchRepository.findById(matchId)
                                 .orElseThrow(() -> new RuntimeException("Match not found"));
 
                 List<BallResponse> balls = ballRepository
@@ -44,6 +45,7 @@ public class BallController {
                 return new BallsResponse(balls);
         }
 
+        // Get the latest 12 balls using match code.
         @GetMapping("/{matchCode}/balls/recent")
         public List<BallResponse> getRecentBalls(
                         @PathVariable String matchCode) {

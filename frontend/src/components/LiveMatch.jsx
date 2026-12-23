@@ -1,80 +1,79 @@
-import { useEffect, useRef, useState } from "react";
-import { useLiveBalls } from "../hooks/useLiveBalls";
 
-export default function LiveMatch() {
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLiveBalls } from "../hooks/useLiveBalls";
+import ChatPanel from "./ChatPanel";
+
+export default function LiveMatch({ token, user }) {
     const [scoreboard, setScoreboard] = useState(null);
     const [scoreboardError, setScoreboardError] = useState(null);
 
+    const latestRequestRef = useRef(0);
+
+    // Fetch the latest scoreboard from the backend.
+    const fetchScoreboard = useCallback(async () => {
+        const requestId = ++latestRequestRef.current;
+
+        try {
+            const response = await fetch(
+                "http://localhost:8080/api/matches/demo/scoreboard"
+            );
+
+            if (!response.ok) {
+                throw new Error("Failed to fetch scoreboard");
+            }
+
+            const data = await response.json();
+
+            // Ignore outdated responses.
+            if (requestId !== latestRequestRef.current) {
+                return;
+            }
+
+            // Never replace a newer scoreboard with older data.
+            setScoreboard((previous) => {
+                if (
+                    previous &&
+                    data.latestSeq < previous.latestSeq
+                ) {
+                    return previous;
+                }
+
+                return data;
+            });
+
+            setScoreboardError(null);
+
+        } catch (err) {
+            if (requestId === latestRequestRef.current) {
+                setScoreboardError(err.message);
+            }
+        }
+    }, []);
+
+    // Every new WebSocket ball triggers a scoreboard refresh.
     const {
         balls,
         connected,
         loading,
         error
-    } = useLiveBalls("demo");
+    } = useLiveBalls("demo", fetchScoreboard);
 
-    const latestRequestRef = useRef(0);
-
-    // Fetch scoreboard independently of WebSocket events.
+    // Load the initial scoreboard once.
     useEffect(() => {
-        let cancelled = false;
-
-        const fetchScoreboard = async () => {
-            const requestId = ++latestRequestRef.current;
-
-            try {
-                const response = await fetch(
-                    "http://localhost:8080/api/matches/demo/scoreboard"
-                );
-
-                if (!response.ok) {
-                    throw new Error("Failed to fetch scoreboard");
-                }
-
-                const data = await response.json();
-
-                if (
-                    cancelled ||
-                    requestId !== latestRequestRef.current
-                ) {
-                    return;
-                }
-
-                setScoreboard((previous) => {
-                    if (
-                        previous &&
-                        data.latestSeq < previous.latestSeq
-                    ) {
-                        return previous;
-                    }
-
-                    return data;
-                });
-
-                setScoreboardError(null);
-
-            } catch (err) {
-                if (!cancelled) {
-                    setScoreboardError(err.message);
-                }
-            }
-        };
-
         fetchScoreboard();
 
-        const interval = setInterval(fetchScoreboard, 3000);
-
         return () => {
-            cancelled = true;
-            clearInterval(interval);
+            // Invalidate any pending request on unmount.
+            latestRequestRef.current++;
         };
-    }, []);
+    }, [fetchScoreboard]);
 
     if (!scoreboard && scoreboardError) {
         return (
             <main style={{ padding: "20px" }}>
                 <h2>Unable to load match</h2>
                 <p role="alert">{scoreboardError}</p>
-                <button onClick={() => window.location.reload()}>
+                <button onClick={fetchScoreboard}>
                     Retry
                 </button>
             </main>
@@ -89,7 +88,7 @@ export default function LiveMatch() {
         );
     }
 
-    // Show only deliveries belonging to the current innings and cycle.
+    // Show deliveries from the current innings and over cycle.
     const recentBalls = balls
         .filter(
             (ball) =>
@@ -183,6 +182,10 @@ export default function LiveMatch() {
                     </ul>
                 )}
             </section>
+            <ChatPanel
+                token={token}
+                user={user}
+            />
         </main>
     );
 }

@@ -6,13 +6,13 @@ import com.krikbuzz.backend.service.PredictionService;
 
 import jakarta.validation.Valid;
 
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/matches/{matchCode}/predictions")
+@RequestMapping("/api/matches/{matchId}/predictions")
 public class PredictionController {
 
     private final PredictionService predictionService;
@@ -25,11 +25,12 @@ public class PredictionController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PredictionResponse submitPrediction(
-            @PathVariable String matchCode,
+            @PathVariable Long matchId,
             @Valid @RequestBody PredictionRequest request,
             Authentication authentication) {
+
         return predictionService.submitPrediction(
-                matchCode,
+                matchId,
                 request,
                 authentication.getName());
     }

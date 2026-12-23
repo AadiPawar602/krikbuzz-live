@@ -33,16 +33,39 @@ public class CricketSimulatorService {
         this.eventPublisher = eventPublisher;
     }
 
+    // Automatic simulation: one delivery every three seconds.
     @Scheduled(fixedDelay = 3000, initialDelay = 3000)
     @Transactional
     public void generateDelivery() {
 
         Match match = matchRepository
-                .findByMatchCode("demo")
+                .findByMatchCodeForUpdate("demo")
                 .orElse(null);
 
         if (match == null || match.getStatus() != MatchStatus.LIVE) {
             return;
+        }
+
+        generateDeliveryForMatch(match);
+    }
+
+    // Manual simulation: called by the admin API.
+    @Transactional
+    public Ball simulateDelivery(Long matchId) {
+
+        Match match = matchRepository
+                .findByIdForUpdate(matchId)
+                .orElseThrow(() -> new IllegalArgumentException("Match not found"));
+
+        return generateDeliveryForMatch(match);
+    }
+
+    // Shared logic for automatic and manual simulation.
+    private Ball generateDeliveryForMatch(Match match) {
+
+        if (match.getStatus() != MatchStatus.LIVE) {
+            throw new IllegalArgumentException(
+                    "Cannot simulate a delivery for a match that is not live");
         }
 
         Long matchId = match.getId();
@@ -76,7 +99,7 @@ public class CricketSimulatorService {
             }
 
             matchRepository.save(match);
-            return;
+            return null;
         }
 
         // Global sequence: never reset between innings or cycles.
@@ -157,5 +180,7 @@ public class CricketSimulatorService {
                         + " | Ball: " + ballNumber
                         + " | Runs: " + totalRuns
                         + " | Wicket: " + wicket);
+
+        return savedBall;
     }
 }
