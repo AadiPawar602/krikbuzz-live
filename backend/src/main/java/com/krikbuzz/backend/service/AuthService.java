@@ -2,6 +2,7 @@
 package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.dto.AuthResponse;
+import com.krikbuzz.backend.dto.AuthResponse.UserInfo;
 import com.krikbuzz.backend.dto.LoginRequest;
 import com.krikbuzz.backend.dto.SignupRequest;
 import com.krikbuzz.backend.entity.Role;
@@ -23,6 +24,7 @@ public class AuthService {
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService) {
+
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -34,7 +36,8 @@ public class AuthService {
         String email = request.email().trim().toLowerCase();
 
         if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email is already registered");
+            throw new IllegalArgumentException(
+                    "Email is already registered");
         }
 
         User user = new User();
@@ -48,12 +51,13 @@ public class AuthService {
 
         String token = jwtService.generateToken(savedUser);
 
-        return new AuthResponse(
-                token,
+        UserInfo userInfo = new UserInfo(
                 savedUser.getId(),
                 savedUser.getName(),
                 savedUser.getEmail(),
                 savedUser.getRole().name());
+
+        return new AuthResponse(token, userInfo);
     }
 
     @Transactional(readOnly = true)
@@ -62,19 +66,24 @@ public class AuthService {
         String email = request.email().trim().toLowerCase();
 
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Invalid email or password"));
 
-        if (!passwordEncoder.matches(request.password(), user.getPassword())) {
-            throw new IllegalArgumentException("Invalid email or password");
+        if (!passwordEncoder.matches(
+                request.password(), user.getPassword())) {
+
+            throw new IllegalArgumentException(
+                    "Invalid email or password");
         }
 
         String token = jwtService.generateToken(user);
 
-        return new AuthResponse(
-                token,
+        UserInfo userInfo = new UserInfo(
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
                 user.getRole().name());
+
+        return new AuthResponse(token, userInfo);
     }
 }

@@ -1,100 +1,79 @@
-import { Client } from "@stomp/stompjs";
-
 const WS_URL = "ws://localhost:8080/ws";
 
 export function connectBallSocket({
-    matchCode,
+    matchId,
     lastReceivedSeq,
     onBall,
     onConnected,
     onDisconnected,
     onError
 }) {
-    const client = new Client({
-        brokerURL: WS_URL,
+    let socket = null;
+    let reconnectTimer = null;
+    let stopped = false;
 
-        reconnectDelay: 3000,
+    function connect() {
+        if (stopped) return;
 
-        debug: (message) => {
-            console.log("[STOMP]", message);
-        },
+        const since = lastReceivedSeq();
 
-        onConnect: () => {
-            console.log("WebSocket connected successfully!");
+        const url =
+            `${WS_URL}?matchId=${encodeURIComponent(matchId)}` +
+            `&since=${encodeURIComponent(since)}`;
 
-            // First subscribe to live updates.
-            client.subscribe(
-                `/topic/matches/${matchCode}/balls`,
-                (message) => {
-                    const ball = JSON.parse(message.body);
+        socket = new WebSocket(url);
 
-                    console.log("Live ball received:", ball.seq);
+        window.krikbuzzSocket = socket;
 
-                    onBall(ball);
-                }
-            );
-
-            // Then request any missed deliveries.
-            client.subscribe(
-                `/app/matches/${matchCode}/replay`,
-                (message) => {
-                    const missedBalls = JSON.parse(message.body);
-
-                    console.log(
-                        "WebSocket replay received:",
-                        missedBalls.length
-                    );
-
-                    if (missedBalls.length > 0) {
-                        console.log(
-                            "Replay sequence range:",
-                            missedBalls[0].seq,
-                            "to",
-                            missedBalls[missedBalls.length - 1].seq
-                        );
-                    }
-
-                    missedBalls.forEach((ball) => {
-                        onBall(ball);
-                    });
-                },
-                {
-                    since: String(lastReceivedSeq())
-                }
-            );
-
+        socket.onopen = () => {
+            if (stopped) return;
             onConnected?.();
-        },
+            console.log("Native WebSocket connected:", url);
+        };
 
-        onDisconnect: () => {
-            console.log("WebSocket disconnected.");
-            onDisconnected?.();
-        },
+        socket.onmessage = (event) => {
+            try {
+                const message = JSON.parse(event.data);
 
-        onStompError: (frame) => {
-            console.error(
-                "STOMP error:",
-                frame.headers["message"]
-            );
+                if (message.type === "ball") {
+                    onBall?.(message);
+                }
+            } catch (error) {
+                console.error("Invalid WebSocket message:", error);
+                onError?.(error);
+            }
+        };
 
-            onError?.(frame);
-        },
-
-        onWebSocketError: (error) => {
-            console.error("WebSocket error:", error);
-
+        socket.onerror = (error) => {
             onError?.(error);
-        },
+        };
 
-        onWebSocketClose: () => {
-            console.log("WebSocket connection closed.");
+        socket.onclose = () => {
+            if (stopped) return;
+
             onDisconnected?.();
-        }
-    });
 
-    window.krikbuzzSocket = client;
-    client.activate();
+            console.log("WebSocket disconnected. Reconnecting in 3 seconds...");
+
+            reconnectTimer = setTimeout(() => {
+                connect();
+            }, 3000);
+        };
+    }
+
+    connect();
+
     return () => {
-        client.deactivate();
+        stopped = true;
+
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+        }
+
+        if (socket) {
+            socket.close();
+        }
+
+        onDisconnected?.();
     };
 }

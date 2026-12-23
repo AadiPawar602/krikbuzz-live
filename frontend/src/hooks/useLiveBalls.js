@@ -1,10 +1,13 @@
-
 import { useEffect, useRef, useState } from "react";
 import { connectBallSocket } from "../services/ballSocket";
+
+const API_URL = "http://localhost:8080/api";
 
 export function useLiveBalls(matchCode) {
     const [balls, setBalls] = useState([]);
     const [connected, setConnected] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
 
     const lastSeqRef = useRef(0);
     const seenSeqRef = useRef(new Set());
@@ -18,70 +21,74 @@ export function useLiveBalls(matchCode) {
 
         setBalls([]);
         setConnected(false);
+        setLoading(true);
+        setError(null);
 
         const initializeLiveFeed = async () => {
             try {
-                // Step 1: Fetch only the latest 12 deliveries.
-                const response = await fetch(
-                    `http://localhost:8080/api/matches/${matchCode}/balls/recent`
+                // 1. Fetch all available matches.
+                const matchesResponse = await fetch(`${API_URL}/matches`);
+
+                if (!matchesResponse.ok) {
+                    throw new Error("Failed to fetch matches");
+                }
+
+                const matches = await matchesResponse.json();
+
+                // 2. Find the match using its matchCode.
+                const match = matches.find(
+                    (item) => item.matchCode === matchCode
                 );
 
-                if (!response.ok) {
-                    throw new Error("Failed to fetch recent deliveries");
+                if (!match) {
+                    throw new Error(`Match not found: ${matchCode}`);
                 }
 
-                const recentBalls = await response.json();
+                // 3. Fetch the recent balls.
+                const ballsResponse = await fetch(
+                    `${API_URL}/matches/${matchCode}/balls/recent`
+                );
 
-                if (cancelled) {
-                    return;
+                if (!ballsResponse.ok) {
+                    throw new Error("Failed to fetch recent balls");
                 }
 
-                // Step 2: Sort deliveries from oldest to newest.
+                const recentBalls = await ballsResponse.json();
+
+                if (cancelled) return;
+
+                // 4. Sort balls by increasing sequence.
                 const orderedBalls = [...recentBalls].sort(
-                    (a, b) => a.seq - b.seq
+                    (a, b) => Number(a.seq) - Number(b.seq)
                 );
 
-                // Step 3: Remember already-loaded sequence numbers.
+                // 5. Remember already loaded sequence numbers.
                 orderedBalls.forEach((ball) => {
                     seenSeqRef.current.add(Number(ball.seq));
                 });
 
-                // Step 4: Set the latest sequence watermark.
+                // 6. Store the latest sequence number.
                 lastSeqRef.current = orderedBalls.reduce(
-                    (maximum, ball) =>
-                        Math.max(maximum, Number(ball.seq)),
+                    (max, ball) => Math.max(max, Number(ball.seq)),
                     0
                 );
 
                 setBalls(orderedBalls);
+                setLoading(false);
 
-                console.log(
-                    "Initial deliveries loaded:",
-                    orderedBalls.length
-                );
-
-                console.log(
-                    "Starting WebSocket from sequence:",
-                    lastSeqRef.current
-                );
-
-                // Step 5: Connect after loading recent deliveries.
+                // 7. Connect using the numeric database match ID.
                 disconnect = connectBallSocket({
-                    matchCode,
+                    matchId: match.id,
 
                     lastReceivedSeq: () => lastSeqRef.current,
 
                     onBall: (ball) => {
                         const seq = Number(ball.seq);
 
-                        if (!Number.isInteger(seq) || seq <= 0) {
-                            return;
-                        }
+                        if (!Number.isInteger(seq) || seq <= 0) return;
 
-                        // Ignore duplicate live/replay deliveries.
-                        if (seenSeqRef.current.has(seq)) {
-                            return;
-                        }
+                        // Ignore duplicate messages.
+                        if (seenSeqRef.current.has(seq)) return;
 
                         seenSeqRef.current.add(seq);
 
@@ -90,10 +97,13 @@ export function useLiveBalls(matchCode) {
                             seq
                         );
 
-                        // Keep the latest 50 deliveries in memory.
-                        setBalls((previous) =>
-                            [...previous, ball]
-                                .sort((a, b) => a.seq - b.seq)
+                        // Add the new ball and retain the latest 50.
+                        setBalls((previousBalls) =>
+                            [...previousBalls, ball]
+                                .sort(
+                                    (a, b) =>
+                                        Number(a.seq) - Number(b.seq)
+                                )
                                 .slice(-50)
                         );
                     },
@@ -102,18 +112,23 @@ export function useLiveBalls(matchCode) {
                         setConnected(true);
                     },
 
-                    onDisconnected: () => setConnected(false),
+                    onDisconnected: () => {
+                        setConnected(false);
+                    },
 
-                    onError: () => {
+                    onError: (socketError) => {
+                        console.error("WebSocket error:", socketError);
                         setConnected(false);
                     }
                 });
 
-            } catch (error) {
-                console.error(
-                    "Live feed initialization failed:",
-                    error
-                );
+            } catch (err) {
+                console.error("Live feed initialization failed:", err);
+
+                if (!cancelled) {
+                    setError(err.message);
+                    setLoading(false);
+                }
             }
         };
 
@@ -121,12 +136,16 @@ export function useLiveBalls(matchCode) {
 
         return () => {
             cancelled = true;
-
             disconnect?.();
-
             setConnected(false);
         };
+
     }, [matchCode]);
 
-    return { balls, connected };
+    return {
+        balls,
+        connected,
+        loading,
+        error
+    };
 }
