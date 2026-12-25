@@ -2,16 +2,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLiveBalls } from "../hooks/useLiveBalls";
 import ChatPanel from "./ChatPanel";
+import CommentaryPanel from "./CommentaryPanel";
+import AskMatchPanel from "./AskMatchPanel";
 
 export default function LiveMatch({ token, user }) {
     const [scoreboard, setScoreboard] = useState(null);
     const [scoreboardError, setScoreboardError] = useState(null);
 
-    const latestRequestRef = useRef(0);
+    const latestSeqRef = useRef(-1);
+    const inFlightRef = useRef(false);
+    const pendingRefreshRef = useRef(false);
+    const mountedRef = useRef(false);
 
-    // Fetch the latest scoreboard from the backend.
     const fetchScoreboard = useCallback(async () => {
-        const requestId = ++latestRequestRef.current;
+        if (inFlightRef.current) {
+            pendingRefreshRef.current = true;
+            return;
+        }
+
+        inFlightRef.current = true;
 
         try {
             const response = await fetch(
@@ -24,33 +33,37 @@ export default function LiveMatch({ token, user }) {
 
             const data = await response.json();
 
-            // Ignore outdated responses.
-            if (requestId !== latestRequestRef.current) {
-                return;
+            if (!mountedRef.current) return;
+
+            const receivedSeq = Number(data.latestSeq);
+
+            if (
+                Number.isFinite(receivedSeq) &&
+                receivedSeq >= latestSeqRef.current
+            ) {
+                latestSeqRef.current = receivedSeq;
+                setScoreboard(data);
             }
-
-            // Never replace a newer scoreboard with older data.
-            setScoreboard((previous) => {
-                if (
-                    previous &&
-                    data.latestSeq < previous.latestSeq
-                ) {
-                    return previous;
-                }
-
-                return data;
-            });
 
             setScoreboardError(null);
 
         } catch (err) {
-            if (requestId === latestRequestRef.current) {
+            if (mountedRef.current) {
                 setScoreboardError(err.message);
+            }
+        } finally {
+            inFlightRef.current = false;
+
+            if (pendingRefreshRef.current) {
+                pendingRefreshRef.current = false;
+
+                if (mountedRef.current) {
+                    fetchScoreboard();
+                }
             }
         }
     }, []);
 
-    // Every new WebSocket ball triggers a scoreboard refresh.
     const {
         balls,
         connected,
@@ -58,13 +71,12 @@ export default function LiveMatch({ token, user }) {
         error
     } = useLiveBalls("demo", fetchScoreboard);
 
-    // Load the initial scoreboard once.
     useEffect(() => {
+        mountedRef.current = true;
         fetchScoreboard();
 
         return () => {
-            // Invalidate any pending request on unmount.
-            latestRequestRef.current++;
+            mountedRef.current = false;
         };
     }, [fetchScoreboard]);
 
@@ -88,7 +100,6 @@ export default function LiveMatch({ token, user }) {
         );
     }
 
-    // Show deliveries from the current innings and over cycle.
     const recentBalls = balls
         .filter(
             (ball) =>
@@ -125,14 +136,8 @@ export default function LiveMatch({ token, user }) {
                 </p>
 
                 <p>Innings: {scoreboard.innings}</p>
-
-                <p>
-                    Match status: {scoreboard.status}
-                </p>
-
-                <p>
-                    Latest sequence: {scoreboard.latestSeq}
-                </p>
+                <p>Match status: {scoreboard.status}</p>
+                <p>Latest sequence: {scoreboard.latestSeq}</p>
             </section>
 
             <section aria-label="Live connection status">
@@ -169,11 +174,10 @@ export default function LiveMatch({ token, user }) {
                     <ul>
                         {recentBalls.map((ball) => (
                             <li key={ball.seq}>
-                                Over {ball.overNumber}.{ball.ballNumber} —
-
+                                Over {ball.overNumber}.{ball.ballNumber} —{" "}
                                 {ball.wicket
-                                    ? " WICKET"
-                                    : ` ${ball.totalRuns} runs`}
+                                    ? "WICKET"
+                                    : `${ball.totalRuns} runs`}
 
                                 {ball.extraRuns > 0 &&
                                     ` (Extras: ${ball.extraRuns})`}
@@ -182,10 +186,12 @@ export default function LiveMatch({ token, user }) {
                     </ul>
                 )}
             </section>
-            <ChatPanel
-                token={token}
-                user={user}
-            />
+
+            <CommentaryPanel />
+
+            <AskMatchPanel token={token} />
+
+            <ChatPanel token={token} user={user} />
         </main>
     );
 }

@@ -80,11 +80,16 @@ export default function ChatPanel({ token, user }) {
 
         socketRef.current = socket;
 
+        socket.onopen = () => {
+            setError("");
+        };
+
         socket.onmessage = (event) => {
             try {
                 const payload = JSON.parse(event.data);
 
                 if (payload.type === "chat" && payload.message) {
+                    setError("");
                     addMessage(payload.message);
                 }
             } catch {

@@ -24,6 +24,12 @@ public interface BallRepository extends JpaRepository<Ball, Long> {
 
         List<Ball> findTop12ByMatch_IdOrderBySeqDesc(Long matchId);
 
+        List<Ball> findByMatch_IdAndCycleNumberAndInningsAndOverNumberOrderBySeqAsc(
+                        Long matchId,
+                        Integer cycleNumber,
+                        Integer innings,
+                        Integer overNumber);
+
         // Legal balls in a particular cycle and innings.
         long countByMatch_IdAndCycleNumberAndInningsAndLegalDeliveryTrue(
                         Long matchId,
@@ -74,4 +80,24 @@ public interface BallRepository extends JpaRepository<Ball, Long> {
                         @Param("matchId") Long matchId,
                         @Param("cycleNumber") Integer cycleNumber,
                         @Param("innings") Integer innings);
+
+        @Query("""
+                        SELECT b.batterName, COALESCE(SUM(b.batterRuns), 0)
+                        FROM Ball b
+                        WHERE b.match.id = :matchId
+                        AND b.cycleNumber = :cycleNumber
+                        AND b.innings = :innings
+                        AND b.batterName IS NOT NULL
+                        GROUP BY b.batterName
+                        ORDER BY SUM(b.batterRuns) DESC
+                        """)
+        List<Object[]> findBatterScores(
+                        @Param("matchId") Long matchId,
+                        @Param("cycleNumber") Integer cycleNumber,
+                        @Param("innings") Integer innings);
+
+        long countByMatch_IdAndCycleNumberAndInningsAndBatterNameIsNull(
+                        Long matchId,
+                        Integer cycleNumber,
+                        Integer innings);
 }

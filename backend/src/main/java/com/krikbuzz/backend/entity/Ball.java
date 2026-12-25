@@ -33,6 +33,9 @@ public class Ball {
     @Column(nullable = false)
     private Integer ballNumber;
 
+    @Column(length = 100)
+    private String batterName;
+
     @Column(nullable = false)
     private Integer batterRuns;
 
@@ -85,6 +88,10 @@ public class Ball {
         return ballNumber;
     }
 
+    public String getBatterName() {
+        return batterName;
+    }
+
     public Integer getBatterRuns() {
         return batterRuns;
     }
@@ -135,6 +142,10 @@ public class Ball {
 
     public void setBallNumber(Integer ballNumber) {
         this.ballNumber = ballNumber;
+    }
+
+    public void setBatterName(String batterName) {
+        this.batterName = batterName;
     }
 
     public void setBatterRuns(Integer batterRuns) {

@@ -161,6 +161,13 @@ public class CricketSimulatorService {
         ball.setInnings(innings);
         ball.setOverNumber(overNumber);
         ball.setBallNumber(ballNumber);
+        String battingTeam = innings == 1
+                ? match.getTeam1()
+                : match.getTeam2();
+
+        String batterName = battingTeam + " Batter " + (wickets + 1);
+
+        ball.setBatterName(batterName);
         ball.setBatterRuns(batterRuns);
         ball.setExtraRuns(extraRuns);
         ball.setTotalRuns(totalRuns);

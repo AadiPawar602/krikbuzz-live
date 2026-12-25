@@ -3,6 +3,7 @@ package com.krikbuzz.backend.exception;
 
 import com.krikbuzz.backend.service.ChatModerationRejectedException;
 import com.krikbuzz.backend.service.ChatRateLimitExceededException;
+import com.krikbuzz.backend.service.GeminiUnavailableException;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,43 +16,52 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler(ChatModerationRejectedException.class)
-    public ResponseEntity<Map<String, Object>> handleModerationRejected(
-            ChatModerationRejectedException exception) {
+        @ExceptionHandler(ChatModerationRejectedException.class)
+        public ResponseEntity<Map<String, Object>> handleModerationRejected(
+                        ChatModerationRejectedException exception) {
 
-        return buildErrorResponse(
-                HttpStatus.UNPROCESSABLE_ENTITY,
-                exception.getMessage());
-    }
+                return buildErrorResponse(
+                                HttpStatus.UNPROCESSABLE_ENTITY,
+                                exception.getMessage());
+        }
 
-    @ExceptionHandler(ChatRateLimitExceededException.class)
-    public ResponseEntity<Map<String, Object>> handleRateLimitExceeded(
-            ChatRateLimitExceededException exception) {
+        @ExceptionHandler(ChatRateLimitExceededException.class)
+        public ResponseEntity<Map<String, Object>> handleRateLimitExceeded(
+                        ChatRateLimitExceededException exception) {
 
-        return buildErrorResponse(
-                HttpStatus.TOO_MANY_REQUESTS,
-                exception.getMessage());
-    }
+                return buildErrorResponse(
+                                HttpStatus.TOO_MANY_REQUESTS,
+                                exception.getMessage());
+        }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, Object>> handleIllegalArgument(
-            IllegalArgumentException exception) {
+        @ExceptionHandler(IllegalArgumentException.class)
+        public ResponseEntity<Map<String, Object>> handleIllegalArgument(
+                        IllegalArgumentException exception) {
 
-        return buildErrorResponse(
-                HttpStatus.BAD_REQUEST,
-                exception.getMessage());
-    }
+                return buildErrorResponse(
+                                HttpStatus.BAD_REQUEST,
+                                exception.getMessage());
+        }
 
-    private ResponseEntity<Map<String, Object>> buildErrorResponse(
-            HttpStatus status,
-            String message) {
+        @ExceptionHandler(GeminiUnavailableException.class)
+        public ResponseEntity<Map<String, Object>> handleGeminiUnavailable(
+                        GeminiUnavailableException exception) {
 
-        Map<String, Object> body = Map.of(
-                "timestamp", Instant.now().toString(),
-                "status", status.value(),
-                "error", status.getReasonPhrase(),
-                "message", message);
+                return buildErrorResponse(
+                                HttpStatus.SERVICE_UNAVAILABLE,
+                                "AI service is temporarily unavailable. Please try again later.");
+        }
 
-        return ResponseEntity.status(status).body(body);
-    }
+        private ResponseEntity<Map<String, Object>> buildErrorResponse(
+                        HttpStatus status,
+                        String message) {
+
+                Map<String, Object> body = Map.of(
+                                "timestamp", Instant.now().toString(),
+                                "status", status.value(),
+                                "error", status.getReasonPhrase(),
+                                "message", message);
+
+                return ResponseEntity.status(status).body(body);
+        }
 }
