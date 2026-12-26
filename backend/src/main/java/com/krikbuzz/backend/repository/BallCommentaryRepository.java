@@ -1,18 +1,23 @@
+
 package com.krikbuzz.backend.repository;
 
 import java.util.List;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import com.krikbuzz.backend.entity.BallCommentary;
 
-public interface BallCommentaryRepository extends JpaRepository<BallCommentary, Long> {
+public interface BallCommentaryRepository
+        extends JpaRepository<BallCommentary, Long> {
 
     List<BallCommentary> findByBall_IdIn(List<Long> ballIds);
 
-    List<BallCommentary> findTop50ByBall_Match_IdOrderByBall_SeqDesc(Long matchId);
+    @EntityGraph(attributePaths = { "ball" })
+    List<BallCommentary> findTop50ByBall_Match_IdOrderByBall_SeqDesc(
+            Long matchId);
 
     @Query(value = """
             SELECT MIN(b.id)
@@ -46,5 +51,6 @@ public interface BallCommentaryRepository extends JpaRepository<BallCommentary, 
                 AND COUNT(bc.id) < COUNT(b.id)
             ORDER BY MIN(b.seq) ASC
             """, nativeQuery = true)
-    List<Long> findCompletedOversMissingCommentary(Pageable pageable);
+    List<Long> findCompletedOversMissingCommentary(
+            Pageable pageable);
 }

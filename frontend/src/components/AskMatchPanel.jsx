@@ -1,8 +1,8 @@
 
 import { useState } from "react";
+import { API_BASE_URL } from "../config/apiConfig";
 
-const API_BASE_URL = "http://localhost:8080";
-const MATCH_ID = 1;
+const MATCH_ID = "demo";
 
 const SUGGESTED_QUESTIONS = [
     "What is the current score?",

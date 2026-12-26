@@ -3,6 +3,7 @@ package com.krikbuzz.backend.controller;
 import com.krikbuzz.backend.dto.AskRequest;
 import com.krikbuzz.backend.dto.AskResponse;
 import com.krikbuzz.backend.service.AskMatchService;
+import com.krikbuzz.backend.service.MatchResolverService;
 
 import jakarta.validation.Valid;
 
@@ -14,19 +15,26 @@ import org.springframework.web.bind.annotation.*;
 public class AskMatchController {
 
     private final AskMatchService askMatchService;
+    private final MatchResolverService matchResolverService;
 
-    public AskMatchController(AskMatchService askMatchService) {
+    public AskMatchController(
+            AskMatchService askMatchService,
+            MatchResolverService matchResolverService) {
+
         this.askMatchService = askMatchService;
+        this.matchResolverService = matchResolverService;
     }
 
     @PreAuthorize("hasRole('FAN')")
     @PostMapping
     public AskResponse askQuestion(
-            @PathVariable Long matchId,
+            @PathVariable String matchId,
             @Valid @RequestBody AskRequest request) {
 
+        Long resolvedMatchId = matchResolverService.resolveId(matchId);
+
         String answer = askMatchService.answer(
-                matchId,
+                resolvedMatchId,
                 request.question());
 
         return new AskResponse(answer);

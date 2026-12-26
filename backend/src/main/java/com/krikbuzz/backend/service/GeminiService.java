@@ -15,6 +15,7 @@ public class GeminiService {
         private static final long QUOTA_COOLDOWN_MS = 30 * 60 * 1000L;
 
         private static final int MAX_ATTEMPTS = 3;
+
         private static final long INITIAL_RETRY_DELAY_MS = 1000L;
 
         private final RestClient restClient;
@@ -36,12 +37,17 @@ public class GeminiService {
                 this.model = model;
         }
 
+        // Plain-text generation for Ask Match and chat moderation.
         public String generateText(String prompt) {
 
-                if (System.currentTimeMillis() < quotaBlockedUntil) {
-                        throw new GeminiUnavailableException(
-                                        "Gemini API quota is temporarily unavailable.");
-                }
+                Map<String, Object> generationConfig = Map.of(
+                                "responseMimeType", "text/plain");
+
+                return generateContent(prompt, generationConfig);
+        }
+
+        // Structured JSON generation for ball-by-ball commentary.
+        public String generateCommentary(String prompt) {
 
                 Map<String, Object> responseSchema = Map.of(
                                 "type", "OBJECT",
@@ -64,6 +70,20 @@ public class GeminiService {
                 Map<String, Object> generationConfig = Map.of(
                                 "responseMimeType", "application/json",
                                 "responseSchema", responseSchema);
+
+                return generateContent(prompt, generationConfig);
+        }
+
+        // Shared Gemini request, retry and response extraction logic.
+        private String generateContent(
+                        String prompt,
+                        Map<String, Object> generationConfig) {
+
+                if (System.currentTimeMillis() < quotaBlockedUntil) {
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini API quota is temporarily unavailable.");
+                }
 
                 Map<String, Object> request = Map.of(
                                 "contents", List.of(
@@ -90,6 +110,7 @@ public class GeminiService {
                         } catch (RestClientResponseException exception) {
 
                                 int statusCode = exception.getStatusCode().value();
+
                                 String responseBody = exception.getResponseBodyAsString();
 
                                 if (statusCode == 429) {
@@ -103,13 +124,16 @@ public class GeminiService {
                                                         exception);
                                 }
 
-                                if (statusCode == 503 && attempt < MAX_ATTEMPTS) {
+                                if (statusCode == 503
+                                                && attempt < MAX_ATTEMPTS) {
 
                                         long delay = INITIAL_RETRY_DELAY_MS
                                                         * (1L << (attempt - 1));
 
                                         try {
+
                                                 Thread.sleep(delay);
+
                                         } catch (InterruptedException interruptedException) {
 
                                                 Thread.currentThread().interrupt();
@@ -130,40 +154,63 @@ public class GeminiService {
                 }
 
                 if (response == null) {
-                        throw new IllegalStateException(
-                                        "Gemini returned an empty response");
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini returned an empty response.");
                 }
 
                 List<?> candidates = (List<?>) response.get("candidates");
 
                 if (candidates == null || candidates.isEmpty()) {
-                        throw new IllegalStateException(
-                                        "Gemini returned no candidates");
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini returned no candidates.");
                 }
 
                 Map<?, ?> candidate = (Map<?, ?>) candidates.get(0);
+
                 Map<?, ?> content = (Map<?, ?>) candidate.get("content");
 
                 if (content == null) {
-                        throw new IllegalStateException(
-                                        "Gemini returned no content");
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini returned no content.");
                 }
 
                 List<?> parts = (List<?>) content.get("parts");
 
                 if (parts == null || parts.isEmpty()) {
-                        throw new IllegalStateException(
-                                        "Gemini returned no text");
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini returned no text.");
                 }
 
-                Map<?, ?> firstPart = (Map<?, ?>) parts.get(0);
-                Object text = firstPart.get("text");
+                StringBuilder generatedText = new StringBuilder();
 
-                if (!(text instanceof String result) || result.isBlank()) {
-                        throw new IllegalStateException(
-                                        "Gemini returned empty text");
+                for (Object part : parts) {
+
+                        if (part instanceof Map<?, ?> partMap) {
+
+                                if (Boolean.TRUE.equals(partMap.get("thought"))) {
+                                        continue;
+                                }
+
+                                Object text = partMap.get("text");
+
+                                if (text instanceof String value) {
+                                        generatedText.append(value);
+                                }
+                        }
                 }
 
-                return result.trim();
+                String result = generatedText.toString().trim();
+
+                if (result.isBlank()) {
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini returned empty text.");
+                }
+
+                return result;
         }
 }

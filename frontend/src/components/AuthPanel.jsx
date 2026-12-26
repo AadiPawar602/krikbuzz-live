@@ -1,7 +1,6 @@
 
 import { useState } from "react";
-
-const API_BASE_URL = "http://localhost:8080";
+import { API_BASE_URL } from "../config/apiConfig";
 
 export default function AuthPanel({ onAuthenticated }) {
     const [mode, setMode] = useState("login");

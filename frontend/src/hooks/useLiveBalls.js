@@ -1,8 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { connectBallSocket } from "../services/ballSocket";
-
-const API_URL = "http://localhost:8080/api";
+import { API_URL } from "../config/apiConfig";
 
 export function useLiveBalls(matchCode, onBallReceived) {
     const [balls, setBalls] = useState([]);
@@ -72,7 +71,7 @@ export function useLiveBalls(matchCode, onBallReceived) {
                 setLoading(false);
 
                 disconnect = connectBallSocket({
-                    matchId: match.id,
+                    matchId: matchCode,
 
                     lastReceivedSeq: () => lastSeqRef.current,
 

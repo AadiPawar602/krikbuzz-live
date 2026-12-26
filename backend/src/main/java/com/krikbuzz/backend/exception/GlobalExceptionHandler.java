@@ -1,4 +1,3 @@
-
 package com.krikbuzz.backend.exception;
 
 import com.krikbuzz.backend.service.ChatModerationRejectedException;
@@ -50,6 +49,15 @@ public class GlobalExceptionHandler {
                 return buildErrorResponse(
                                 HttpStatus.SERVICE_UNAVAILABLE,
                                 "AI service is temporarily unavailable. Please try again later.");
+        }
+
+        @ExceptionHandler(MatchNotFoundException.class)
+        public ResponseEntity<Map<String, Object>> handleMatchNotFound(
+                        MatchNotFoundException exception) {
+
+                return buildErrorResponse(
+                                HttpStatus.NOT_FOUND,
+                                exception.getMessage());
         }
 
         private ResponseEntity<Map<String, Object>> buildErrorResponse(

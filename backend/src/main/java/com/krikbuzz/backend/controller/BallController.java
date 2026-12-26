@@ -1,11 +1,9 @@
-
 package com.krikbuzz.backend.controller;
 
 import com.krikbuzz.backend.dto.BallResponse;
 import com.krikbuzz.backend.dto.BallsResponse;
-import com.krikbuzz.backend.entity.Match;
 import com.krikbuzz.backend.repository.BallRepository;
-import com.krikbuzz.backend.repository.MatchRepository;
+import com.krikbuzz.backend.service.MatchResolverService;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -15,29 +13,29 @@ import java.util.List;
 @RequestMapping("/api/matches")
 public class BallController {
 
-        private final MatchRepository matchRepository;
+        private final MatchResolverService matchResolverService;
         private final BallRepository ballRepository;
 
         public BallController(
-                        MatchRepository matchRepository,
+                        MatchResolverService matchResolverService,
                         BallRepository ballRepository) {
 
-                this.matchRepository = matchRepository;
+                this.matchResolverService = matchResolverService;
                 this.ballRepository = ballRepository;
         }
 
-        // Get all balls after a given sequence number using numeric match ID.
+        // Get every ball after the supplied sequence number.
+        // Supports both public match codes and numeric database IDs.
         @GetMapping("/{matchId}/balls")
         public BallsResponse getBalls(
-                        @PathVariable Long matchId,
+                        @PathVariable String matchId,
                         @RequestParam(defaultValue = "0") Long since) {
 
-                Match match = matchRepository.findById(matchId)
-                                .orElseThrow(() -> new RuntimeException("Match not found"));
+                Long resolvedMatchId = matchResolverService.resolveId(matchId);
 
                 List<BallResponse> balls = ballRepository
                                 .findByMatch_IdAndSeqGreaterThanOrderBySeqAsc(
-                                                match.getId(), since)
+                                                resolvedMatchId, since)
                                 .stream()
                                 .map(BallResponse::from)
                                 .toList();
@@ -45,16 +43,15 @@ public class BallController {
                 return new BallsResponse(balls);
         }
 
-        // Get the latest 12 balls using match code.
-        @GetMapping("/{matchCode}/balls/recent")
+        // Get the latest 12 deliveries.
+        @GetMapping("/{matchId}/balls/recent")
         public List<BallResponse> getRecentBalls(
-                        @PathVariable String matchCode) {
+                        @PathVariable String matchId) {
 
-                Match match = matchRepository.findByMatchCode(matchCode)
-                                .orElseThrow(() -> new RuntimeException("Match not found"));
+                Long resolvedMatchId = matchResolverService.resolveId(matchId);
 
                 return ballRepository
-                                .findTop12ByMatch_IdOrderBySeqDesc(match.getId())
+                                .findTop12ByMatch_IdOrderBySeqDesc(resolvedMatchId)
                                 .stream()
                                 .map(BallResponse::from)
                                 .toList();

@@ -1,9 +1,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLiveBalls } from "../hooks/useLiveBalls";
+import { API_BASE_URL } from "../config/apiConfig";
+
 import ChatPanel from "./ChatPanel";
 import CommentaryPanel from "./CommentaryPanel";
 import AskMatchPanel from "./AskMatchPanel";
+import PredictionPanel from "./PredictionPanel";
+import LeaderboardPanel from "./LeaderboardPanel";
+
+const MATCH_ID = "demo";
 
 export default function LiveMatch({ token, user }) {
     const [scoreboard, setScoreboard] = useState(null);
@@ -13,6 +19,8 @@ export default function LiveMatch({ token, user }) {
     const inFlightRef = useRef(false);
     const pendingRefreshRef = useRef(false);
     const mountedRef = useRef(false);
+
+    const isFan = Boolean(token && user?.role === "FAN");
 
     const fetchScoreboard = useCallback(async () => {
         if (inFlightRef.current) {
@@ -24,7 +32,7 @@ export default function LiveMatch({ token, user }) {
 
         try {
             const response = await fetch(
-                "http://localhost:8080/api/matches/demo/scoreboard"
+                `${API_BASE_URL}/api/matches/${MATCH_ID}/scoreboard`
             );
 
             if (!response.ok) {
@@ -69,7 +77,7 @@ export default function LiveMatch({ token, user }) {
         connected,
         loading,
         error
-    } = useLiveBalls("demo", fetchScoreboard);
+    } = useLiveBalls(MATCH_ID, fetchScoreboard);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -85,6 +93,7 @@ export default function LiveMatch({ token, user }) {
             <main style={{ padding: "20px" }}>
                 <h2>Unable to load match</h2>
                 <p role="alert">{scoreboardError}</p>
+
                 <button onClick={fetchScoreboard}>
                     Retry
                 </button>
@@ -95,7 +104,9 @@ export default function LiveMatch({ token, user }) {
     if (!scoreboard) {
         return (
             <main style={{ padding: "20px" }}>
-                <p role="status">Loading live scoreboard...</p>
+                <p role="status">
+                    Loading live scoreboard...
+                </p>
             </main>
         );
     }
@@ -109,6 +120,11 @@ export default function LiveMatch({ token, user }) {
         )
         .slice(-12)
         .reverse();
+
+    const battingTeam =
+        scoreboard.innings === 1
+            ? scoreboard.team1
+            : scoreboard.team2;
 
     return (
         <main
@@ -126,9 +142,11 @@ export default function LiveMatch({ token, user }) {
             </h2>
 
             <section aria-label="Live scoreboard">
-                <h1>
+                <h2>{battingTeam} batting</h2>
+
+                <h2 style={{ fontSize: "36px" }}>
                     {scoreboard.runs}/{scoreboard.wickets}
-                </h1>
+                </h2>
 
                 <p>
                     Overs: {scoreboard.overs} |
@@ -174,7 +192,8 @@ export default function LiveMatch({ token, user }) {
                     <ul>
                         {recentBalls.map((ball) => (
                             <li key={ball.seq}>
-                                Over {ball.overNumber}.{ball.ballNumber} —{" "}
+                                Over {ball.overNumber}.{ball.ballNumber}
+                                {" \u2014 "}
                                 {ball.wicket
                                     ? "WICKET"
                                     : `${ball.totalRuns} runs`}
@@ -187,11 +206,48 @@ export default function LiveMatch({ token, user }) {
                 )}
             </section>
 
+            {isFan && (
+                <PredictionPanel
+                    key={user.id ?? user.email ?? token}
+                    token={token}
+                    scoreboard={scoreboard}
+                />
+            )}
+
+            <LeaderboardPanel
+                matchCode={MATCH_ID}
+            />
+
             <CommentaryPanel />
 
-            <AskMatchPanel token={token} />
+            {isFan ? (
+                <>
+                    <AskMatchPanel token={token} />
 
-            <ChatPanel token={token} user={user} />
+                    <ChatPanel
+                        token={token}
+                        user={user}
+                    />
+                </>
+            ) : (
+                <section
+                    aria-label="Fan features"
+                    style={{
+                        border: "1px solid #888",
+                        borderRadius: "12px",
+                        padding: "16px",
+                        marginTop: "20px"
+                    }}
+                >
+                    <h3>Fan Features</h3>
+
+                    <p>
+                        {user?.role === "ADMIN"
+                            ? "Predictions, Ask Match and Fan Chat are available only to FAN accounts."
+                            : "Sign in as a fan to access predictions, Ask Match and Fan Chat."}
+                    </p>
+                </section>
+            )}
         </main>
     );
 }

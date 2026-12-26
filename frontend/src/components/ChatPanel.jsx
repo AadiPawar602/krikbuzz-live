@@ -1,8 +1,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API_BASE_URL, CHAT_WS_URL } from "../config/apiConfig";
 
-const API_BASE_URL = "http://localhost:8080";
-const MATCH_ID = 1;
+const MATCH_ID = "demo";
 
 export default function ChatPanel({ token, user }) {
     const [messages, setMessages] = useState([]);
@@ -75,7 +75,7 @@ export default function ChatPanel({ token, user }) {
     // Connect to live chat updates.
     useEffect(() => {
         const socket = new WebSocket(
-            `ws://localhost:8080/ws/chat?matchId=${MATCH_ID}`
+            `${CHAT_WS_URL}?matchId=${encodeURIComponent(MATCH_ID)}`
         );
 
         socketRef.current = socket;

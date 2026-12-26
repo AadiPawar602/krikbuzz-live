@@ -1,4 +1,5 @@
-const WS_URL = "ws://localhost:8080/ws";
+
+import { BALL_WS_URL } from "../config/apiConfig";
 
 export function connectBallSocket({
     matchId,
@@ -18,12 +19,14 @@ export function connectBallSocket({
         const since = lastReceivedSeq();
 
         const url =
-            `${WS_URL}?matchId=${encodeURIComponent(matchId)}` +
+            `${BALL_WS_URL}?matchId=${encodeURIComponent(matchId)}` +
             `&since=${encodeURIComponent(since)}`;
 
         socket = new WebSocket(url);
 
-        window.krikbuzzSocket = socket;
+        if (import.meta.env.DEV) {
+            window.krikbuzzSocket = socket;
+        }
 
         socket.onopen = () => {
             if (stopped) return;
@@ -32,6 +35,8 @@ export function connectBallSocket({
         };
 
         socket.onmessage = (event) => {
+            if (stopped) return;
+
             try {
                 const message = JSON.parse(event.data);
 
@@ -45,6 +50,8 @@ export function connectBallSocket({
         };
 
         socket.onerror = (error) => {
+            if (stopped) return;
+
             onError?.(error);
         };
 
@@ -53,7 +60,9 @@ export function connectBallSocket({
 
             onDisconnected?.();
 
-            console.log("WebSocket disconnected. Reconnecting in 3 seconds...");
+            console.log(
+                "WebSocket disconnected. Reconnecting in 3 seconds..."
+            );
 
             reconnectTimer = setTimeout(() => {
                 connect();

@@ -1,5 +1,8 @@
 
 import { useEffect, useState } from "react";
+import { API_BASE_URL } from "../config/apiConfig";
+
+const MATCH_ID = "demo";
 
 export default function CommentaryPanel() {
     const [commentaries, setCommentaries] = useState([]);
@@ -12,7 +15,7 @@ export default function CommentaryPanel() {
         const fetchCommentary = async () => {
             try {
                 const response = await fetch(
-                    "http://localhost:8080/api/matches/1/commentary"
+                    `${API_BASE_URL}/api/matches/${MATCH_ID}/commentary`
                 );
 
                 if (!response.ok) {
@@ -63,7 +66,7 @@ export default function CommentaryPanel() {
 
             {!loading && !error && commentaries.length === 0 && (
                 <p role="status">
-                    AI commentary will appear after the next delivery.
+                    AI commentary will appear as deliveries are processed.
                 </p>
             )}
 
@@ -73,7 +76,7 @@ export default function CommentaryPanel() {
                         <strong>
                             {item.overNumber}.{item.ballNumber}
                         </strong>
-                        {" — "}
+                        {" \u2014 "}
                         {item.commentary}
                     </li>
                 ))}

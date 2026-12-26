@@ -1,10 +1,8 @@
-
 package com.krikbuzz.backend.controller;
 
 import com.krikbuzz.backend.dto.CommentaryResponse;
-import com.krikbuzz.backend.entity.Match;
 import com.krikbuzz.backend.repository.BallCommentaryRepository;
-import com.krikbuzz.backend.repository.MatchRepository;
+import com.krikbuzz.backend.service.MatchResolverService;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -14,25 +12,25 @@ import java.util.List;
 @RequestMapping("/api/matches")
 public class CommentaryController {
 
-    private final MatchRepository matchRepository;
+    private final MatchResolverService matchResolverService;
     private final BallCommentaryRepository commentaryRepository;
 
     public CommentaryController(
-            MatchRepository matchRepository,
+            MatchResolverService matchResolverService,
             BallCommentaryRepository commentaryRepository) {
-        this.matchRepository = matchRepository;
+
+        this.matchResolverService = matchResolverService;
         this.commentaryRepository = commentaryRepository;
     }
 
     @GetMapping("/{matchId}/commentary")
     public List<CommentaryResponse> getCommentary(
-            @PathVariable Long matchId) {
+            @PathVariable String matchId) {
 
-        Match match = matchRepository.findById(matchId)
-                .orElseThrow(() -> new IllegalArgumentException("Match not found"));
+        Long resolvedMatchId = matchResolverService.resolveId(matchId);
 
         return commentaryRepository
-                .findTop50ByBall_Match_IdOrderByBall_SeqDesc(match.getId())
+                .findTop50ByBall_Match_IdOrderByBall_SeqDesc(resolvedMatchId)
                 .stream()
                 .map(CommentaryResponse::from)
                 .toList();

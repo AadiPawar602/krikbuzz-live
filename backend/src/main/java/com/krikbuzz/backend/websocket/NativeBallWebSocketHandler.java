@@ -1,12 +1,14 @@
+
 package com.krikbuzz.backend.websocket;
 
 import tools.jackson.databind.ObjectMapper;
+
 import com.krikbuzz.backend.dto.BallResponse;
 import com.krikbuzz.backend.dto.BallWebSocketMessage;
 import com.krikbuzz.backend.entity.Ball;
-import com.krikbuzz.backend.entity.Match;
+import com.krikbuzz.backend.exception.MatchNotFoundException;
 import com.krikbuzz.backend.repository.BallRepository;
-import com.krikbuzz.backend.repository.MatchRepository;
+import com.krikbuzz.backend.service.MatchResolverService;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -24,18 +26,18 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class NativeBallWebSocketHandler extends TextWebSocketHandler {
 
-    private final MatchRepository matchRepository;
+    private final MatchResolverService matchResolverService;
     private final BallRepository ballRepository;
     private final ObjectMapper objectMapper;
 
     private final Map<Long, Map<String, ClientConnection>> connections = new ConcurrentHashMap<>();
 
     public NativeBallWebSocketHandler(
-            MatchRepository matchRepository,
+            MatchResolverService matchResolverService,
             BallRepository ballRepository,
             ObjectMapper objectMapper) {
 
-        this.matchRepository = matchRepository;
+        this.matchResolverService = matchResolverService;
         this.ballRepository = ballRepository;
         this.objectMapper = objectMapper;
     }
@@ -49,12 +51,27 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
-        Map<String, String> queryParams = parseQuery(session.getUri().getRawQuery());
+        Map<String, String> queryParams;
+
+        try {
+
+            queryParams = parseQuery(
+                    session.getUri().getRawQuery());
+
+        } catch (IllegalArgumentException exception) {
+
+            session.close(CloseStatus.BAD_DATA);
+            return;
+        }
 
         String matchIdValue = queryParams.get("matchId");
         String sinceValue = queryParams.get("since");
 
-        if (matchIdValue == null || sinceValue == null) {
+        if (matchIdValue == null
+                || matchIdValue.isBlank()
+                || sinceValue == null
+                || sinceValue.isBlank()) {
+
             session.close(CloseStatus.BAD_DATA);
             return;
         }
@@ -62,23 +79,35 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
         Long matchId;
         Long since;
 
+        // Validate the replay sequence independently.
         try {
-            matchId = Long.parseLong(matchIdValue);
+
             since = Long.parseLong(sinceValue);
 
-            if (matchId <= 0 || since < 0) {
+            if (since < 0) {
                 throw new NumberFormatException();
             }
 
         } catch (NumberFormatException exception) {
+
             session.close(CloseStatus.BAD_DATA);
             return;
         }
 
-        Match match = matchRepository.findById(matchId).orElse(null);
+        // Resolve both public match codes and numeric IDs.
+        try {
 
-        if (match == null) {
+            matchId = matchResolverService.resolveId(
+                    matchIdValue);
+
+        } catch (MatchNotFoundException exception) {
+
             session.close(CloseStatus.NOT_ACCEPTABLE);
+            return;
+
+        } catch (IllegalArgumentException exception) {
+
+            session.close(CloseStatus.BAD_DATA);
             return;
         }
 
@@ -96,7 +125,8 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
              */
             synchronized (connection) {
 
-                matchConnections.put(session.getId(), connection);
+                matchConnections.put(
+                        session.getId(), connection);
 
                 List<BallResponse> missedBalls = ballRepository
                         .findByMatch_IdAndSeqGreaterThanOrderBySeqAsc(
@@ -145,7 +175,10 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
             synchronized (connection) {
 
                 if (!connection.session.isOpen()) {
-                    removeConnection(matchId, entry.getKey());
+
+                    removeConnection(
+                            matchId, entry.getKey());
+
                     continue;
                 }
 
@@ -173,7 +206,10 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
                         for (BallResponse missingBall : missingBalls) {
 
                             if (missingBall.seq() > connection.lastSentSeq) {
-                                sendBall(connection, missingBall);
+
+                                sendBall(
+                                        connection,
+                                        missingBall);
                             }
                         }
 
@@ -184,14 +220,19 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
 
                 } catch (Exception exception) {
 
-                    removeConnection(matchId, entry.getKey());
+                    removeConnection(
+                            matchId, entry.getKey());
 
                     try {
+
                         if (connection.session.isOpen()) {
+
                             connection.session.close(
                                     CloseStatus.SERVER_ERROR);
                         }
+
                     } catch (IOException ignored) {
+
                         // Connection is already unavailable.
                     }
                 }
@@ -224,7 +265,8 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
 
         String json = objectMapper.writeValueAsString(message);
 
-        connection.session.sendMessage(new TextMessage(json));
+        connection.session.sendMessage(
+                new TextMessage(json));
 
         connection.lastSentSeq = ball.seq();
     }
@@ -269,7 +311,9 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
             matchConnections.remove(sessionId);
 
             if (matchConnections.isEmpty()) {
-                connections.remove(matchId, matchConnections);
+
+                connections.remove(
+                        matchId, matchConnections);
             }
         }
     }
@@ -279,14 +323,19 @@ public class NativeBallWebSocketHandler extends TextWebSocketHandler {
             WebSocketSession session,
             CloseStatus status) {
 
-        connections.forEach((matchId, matchConnections) -> {
+        connections.forEach(
+                (matchId, matchConnections) -> {
 
-            matchConnections.remove(session.getId());
+                    matchConnections.remove(
+                            session.getId());
 
-            if (matchConnections.isEmpty()) {
-                connections.remove(matchId, matchConnections);
-            }
-        });
+                    if (matchConnections.isEmpty()) {
+
+                        connections.remove(
+                                matchId,
+                                matchConnections);
+                    }
+                });
     }
 
     private static class ClientConnection {

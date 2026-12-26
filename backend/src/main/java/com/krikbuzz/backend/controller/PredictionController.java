@@ -2,6 +2,7 @@ package com.krikbuzz.backend.controller;
 
 import com.krikbuzz.backend.dto.PredictionRequest;
 import com.krikbuzz.backend.dto.PredictionResponse;
+import com.krikbuzz.backend.service.MatchResolverService;
 import com.krikbuzz.backend.service.PredictionService;
 
 import jakarta.validation.Valid;
@@ -16,21 +17,28 @@ import org.springframework.web.bind.annotation.*;
 public class PredictionController {
 
     private final PredictionService predictionService;
+    private final MatchResolverService matchResolverService;
 
-    public PredictionController(PredictionService predictionService) {
+    public PredictionController(
+            PredictionService predictionService,
+            MatchResolverService matchResolverService) {
+
         this.predictionService = predictionService;
+        this.matchResolverService = matchResolverService;
     }
 
     @PreAuthorize("hasRole('FAN')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PredictionResponse submitPrediction(
-            @PathVariable Long matchId,
+            @PathVariable String matchId,
             @Valid @RequestBody PredictionRequest request,
             Authentication authentication) {
 
+        Long resolvedMatchId = matchResolverService.resolveId(matchId);
+
         return predictionService.submitPrediction(
-                matchId,
+                resolvedMatchId,
                 request,
                 authentication.getName());
     }
