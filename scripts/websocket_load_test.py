@@ -66,6 +66,18 @@ parser.add_argument(
     default=1000
 )
 
+parser.add_argument(
+    "--clock-calibration",
+    action="store_true",
+    help="Estimate server clock offset using /api/time"
+)
+
+parser.add_argument(
+    "--clock-samples",
+    type=positive_int,
+    default=10
+)
+
 args = parser.parse_args()
 
 API_URL = args.api_url.rstrip("/")
@@ -104,6 +116,86 @@ def get_latest_sequence():
         scoreboard = json.load(response)
 
     return int(scoreboard["latestSeq"])
+
+
+def calibrate_server_clock():
+
+    samples = []
+
+    print("\nSERVER CLOCK CALIBRATION")
+
+    for index in range(args.clock_samples):
+
+        url = f"{API_URL}/api/time"
+
+        started_at = time.time_ns() / 1_000_000
+        monotonic_start = time.monotonic_ns()
+
+        with urlopen(url, timeout=10) as response:
+            payload = json.load(response)
+
+        monotonic_end = time.monotonic_ns()
+        finished_at = time.time_ns() / 1_000_000
+
+        server_time = float(payload["epochMillis"])
+
+        round_trip = (
+            monotonic_end - monotonic_start
+        ) / 1_000_000
+
+        wall_elapsed = finished_at - started_at
+
+        if abs(wall_elapsed - round_trip) > 5:
+            raise RuntimeError(
+                "Client clock changed during calibration"
+            )
+
+        midpoint = (
+            started_at + finished_at
+        ) / 2
+
+        offset = server_time - midpoint
+
+        uncertainty = max(
+            round_trip, wall_elapsed
+        ) / 2 + 1
+
+        samples.append({
+            "offset": offset,
+            "round_trip": round_trip,
+            "uncertainty": uncertainty,
+        })
+
+        print(
+            f"Sample {index + 1}/{args.clock_samples}: "
+            f"RTT={round_trip:.2f} ms, "
+            f"offset={offset:+.2f} ms"
+        )
+
+        if index + 1 < args.clock_samples:
+            time.sleep(0.1)
+
+    best_sample = min(
+        samples,
+        key=lambda sample: sample["round_trip"]
+    )
+
+    print(
+        f"Estimated clock offset: "
+        f"{best_sample['offset']:+.2f} ms"
+    )
+
+    print(
+        f"Calibration uncertainty: "
+        f"+/- {best_sample['uncertainty']:.2f} ms"
+    )
+
+    print(
+        f"Minimum calibration RTT: "
+        f"{best_sample['round_trip']:.2f} ms"
+    )
+
+    return best_sample
 
 
 def parse_event_timestamp(value):
@@ -227,6 +319,16 @@ async def main():
     print(f"Deliveries per client: {BALLS_PER_CLIENT}")
     print(f"Latency limit: {LATENCY_LIMIT_MS} ms")
 
+    calibration_before = None
+    calibration_after = None
+    clock_wall_start = time.time()
+    clock_mono_start = time.monotonic()
+
+    if args.clock_calibration:
+        calibration_before = await asyncio.to_thread(
+            calibrate_server_clock
+        )
+
     shared = {
         "initial_seq": await asyncio.to_thread(
             get_latest_sequence
@@ -270,6 +372,17 @@ async def main():
     results = await asyncio.gather(*tasks)
 
     duration = time.monotonic() - started_at
+
+    if args.clock_calibration:
+        print("\nPOST-TEST CLOCK VERIFICATION")
+        calibration_after = await asyncio.to_thread(
+            calibrate_server_clock
+        )
+
+    clock_change_ms = abs(
+        (time.time() - clock_wall_start)
+        - (time.monotonic() - clock_mono_start)
+    ) * 1000
 
     connected = sum(
         result["connected"]
@@ -379,6 +492,52 @@ async def main():
             len(latencies) == expected
             and within_limit == expected
         )
+
+    if args.clock_calibration and latencies:
+        before = calibration_before
+        after = calibration_after
+        lower_before = before["offset"] - before["uncertainty"]
+        upper_before = before["offset"] + before["uncertainty"]
+        lower_after = after["offset"] - after["uncertainty"]
+        upper_after = after["offset"] + after["uncertainty"]
+
+        # Use the envelope of both calibration intervals, not a
+        # fixed correction chosen to make the test pass.
+        lower_offset = min(lower_before, lower_after) - 5
+        upper_offset = max(upper_before, upper_after) + 5
+        estimated_offset = (before["offset"] + after["offset"]) / 2
+        corrected = sorted(x + estimated_offset for x in latencies)
+        upper_bounds = [x + upper_offset for x in latencies]
+        consistent = max(lower_before, lower_after) <= min(
+            upper_before, upper_after
+        )
+        plausible = sum(x >= 0 for x in upper_bounds)
+        within_bound = sum(
+            0 <= x < LATENCY_LIMIT_MS for x in upper_bounds
+        )
+
+        print("\nCLOCK-CALIBRATED DELIVERY LATENCY")
+        print(f"Estimated offset: {estimated_offset:+.2f} ms")
+        print(f"Offset envelope: [{lower_offset:+.2f}, {upper_offset:+.2f}] ms")
+        print(f"Calibration intervals overlap: {consistent}")
+        print(f"Client wall/monotonic change: {clock_change_ms:.2f} ms")
+        print(f"Minimum: {min(corrected):.2f} ms")
+        print(f"Average: {statistics.mean(corrected):.2f} ms")
+        print(f"P95: {corrected[math.ceil(len(corrected) * 0.95) - 1]:.2f} ms")
+        print(f"Maximum: {max(corrected):.2f} ms")
+        print(f"Negative corrected estimates: {sum(x < 0 for x in corrected)}")
+        print(f"Maximum conservative upper bound: {max(upper_bounds):.2f} ms")
+        print(f"Within {LATENCY_LIMIT_MS} ms by upper bound: {within_bound}/{expected}")
+        print(f"Physically plausible samples: {plausible}/{expected}")
+
+        latency_passed = (
+            len(latencies) == expected
+            and consistent
+            and clock_change_ms <= 5
+            and within_bound == expected
+        )
+        print(f"Calibrated latency result: {'PASS' if latency_passed else 'FAIL'}")
+        print("Bounds assume stable server/client clocks and the same backend clock for events and calibration.")
 
     passed = (
         connected == CLIENT_COUNT

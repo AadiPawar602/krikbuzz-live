@@ -75,6 +75,12 @@ public class SecurityConfig {
                                                                 "/api/auth/login")
                                                 .permitAll()
 
+                                                // Public server clock calibration.
+                                                .requestMatchers(
+                                                                HttpMethod.GET,
+                                                                "/api/time")
+                                                .permitAll()
+
                                                 // Admin-only manual simulation.
                                                 .requestMatchers(
                                                                 HttpMethod.POST,
