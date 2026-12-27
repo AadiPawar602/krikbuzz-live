@@ -14,6 +14,22 @@ Krikbuzz Live combines live cricket simulation, WebSocket score updates, reconne
 
 The application uses simulated cricket data. Visitors can view the live match without signing in and create a FAN account to access interactive features.
 
+## Demo Account for Evaluators
+
+The following dedicated public FAN account is available for testing the deployed application.
+
+| Field    | Value                      |
+| -------- | -------------------------- |
+| Email    | evaluator@krikbuzz.example |
+| Password | KrikbuzzDemo@2026          |
+| Role     | FAN                        |
+
+This account allows evaluators to test predictions, leaderboards, fan chat and Ask the Match.
+
+Visitors can also register a new FAN account or view the live scoreboard without signing in.
+
+The demo account is intentionally public and has no administrator privileges. Production administrator credentials and infrastructure secrets are not disclosed.
+
 ## Features
 
 | Feature             | Implementation                                            |
