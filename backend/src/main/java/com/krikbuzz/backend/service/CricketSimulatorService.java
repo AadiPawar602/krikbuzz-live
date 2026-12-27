@@ -28,13 +28,15 @@ public class CricketSimulatorService {
             MatchRepository matchRepository,
             BallRepository ballRepository,
             ApplicationEventPublisher eventPublisher) {
+
         this.matchRepository = matchRepository;
         this.ballRepository = ballRepository;
         this.eventPublisher = eventPublisher;
     }
 
-    // Automatic simulation: one delivery every three seconds.
-    @Scheduled(fixedDelay = 3000, initialDelay = 3000)
+    // Fixed-rate scheduling avoids adding the full processing
+    // duration to the configured interval.
+    @Scheduled(fixedRateString = "${app.simulator.interval-ms:2500}", initialDelay = 3000)
     @Transactional
     public void generateDelivery() {
 
@@ -80,16 +82,18 @@ public class CricketSimulatorService {
                 .countByMatch_IdAndCycleNumberAndInningsAndWicketTrue(
                         matchId, cycleNumber, innings);
 
-        // Check whether the current innings has finished.
+        // Advance to the next innings or cycle when completed.
         if (legalBalls >= MAX_OVERS * 6 || wickets >= MAX_WICKETS) {
 
             if (innings == 1) {
+
                 match.setCurrentInnings(2);
 
                 System.out.println(
                         "First innings completed. Starting second innings.");
 
             } else {
+
                 match.setCurrentInnings(1);
                 match.setCurrentCycle(cycleNumber + 1);
 
@@ -99,7 +103,17 @@ public class CricketSimulatorService {
             }
 
             matchRepository.save(match);
-            return null;
+
+            // Refresh the local innings and cycle values.
+            innings = match.getCurrentInnings();
+            cycleNumber = match.getCurrentCycle();
+
+            // The new innings starts with zero legal balls and wickets.
+            legalBalls = 0;
+            wickets = 0;
+
+            // Continue immediately to generate the first delivery.
+            // Do not return null or skip a simulation execution.
         }
 
         // Global sequence: never reset between innings or cycles.
@@ -161,6 +175,7 @@ public class CricketSimulatorService {
         ball.setInnings(innings);
         ball.setOverNumber(overNumber);
         ball.setBallNumber(ballNumber);
+
         String battingTeam = innings == 1
                 ? match.getTeam1()
                 : match.getTeam2();

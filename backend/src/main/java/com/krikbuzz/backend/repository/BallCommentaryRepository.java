@@ -22,7 +22,26 @@ public interface BallCommentaryRepository
     @Query(value = """
             SELECT MIN(b.id)
             FROM balls b
-            LEFT JOIN ball_commentaries bc ON bc.ball_id = b.id
+            LEFT JOIN ball_commentaries bc
+                ON bc.ball_id = b.id
+            LEFT JOIN (
+                SELECT
+                    match_id,
+                    cycle_number,
+                    innings,
+                    SUM(CASE WHEN legal_delivery = 1
+                        THEN 1 ELSE 0 END) AS legal_balls,
+                    SUM(CASE WHEN wicket = 1
+                        THEN 1 ELSE 0 END) AS total_wickets
+                FROM balls
+                GROUP BY
+                    match_id,
+                    cycle_number,
+                    innings
+            ) innings_stats
+                ON innings_stats.match_id = b.match_id
+                AND innings_stats.cycle_number = b.cycle_number
+                AND innings_stats.innings = b.innings
             GROUP BY
                 b.match_id,
                 b.cycle_number,
@@ -30,23 +49,10 @@ public interface BallCommentaryRepository
                 b.over_number
             HAVING
                 (
-                    SUM(CASE WHEN b.legal_delivery = 1 THEN 1 ELSE 0 END) >= 6
-                    OR EXISTS (
-                        SELECT 1
-                        FROM balls innings_balls
-                        WHERE innings_balls.match_id = b.match_id
-                          AND innings_balls.cycle_number = b.cycle_number
-                          AND innings_balls.innings = b.innings
-                        GROUP BY
-                            innings_balls.match_id,
-                            innings_balls.cycle_number,
-                            innings_balls.innings
-                        HAVING
-                            SUM(CASE WHEN innings_balls.legal_delivery = 1
-                                THEN 1 ELSE 0 END) >= 120
-                            OR SUM(CASE WHEN innings_balls.wicket = 1
-                                THEN 1 ELSE 0 END) >= 10
-                    )
+                    SUM(CASE WHEN b.legal_delivery = 1
+                        THEN 1 ELSE 0 END) >= 6
+                    OR MAX(innings_stats.legal_balls) >= 120
+                    OR MAX(innings_stats.total_wickets) >= 10
                 )
                 AND COUNT(bc.id) < COUNT(b.id)
             ORDER BY MIN(b.seq) ASC
