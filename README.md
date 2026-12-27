@@ -375,6 +375,32 @@ Unsupported questions and future predictions are declined rather than answered u
 
 ## Testing
 
+### Production WebSocket Test Results
+
+Both production WebSocket acceptance tests passed on December 27, 2026.
+
+| Metric                       | Verified Result |
+| ---------------------------- | --------------: |
+| Concurrent WebSocket clients |           50/50 |
+| Successful event receptions  |         500/500 |
+| Average calibrated latency   |       113.32 ms |
+| P95 calibrated latency       |       174.63 ms |
+| Conservative maximum latency |       392.84 ms |
+| Missed deliveries recovered  |             6/6 |
+| Replay duration              |       492.16 ms |
+| Sequence gaps                |               0 |
+| Duplicate events             |               0 |
+| Out-of-order events          |               0 |
+
+**Production load test: PASS**
+
+**Production reconnect and replay test: PASS**
+
+[View detailed production test results and reproduction commands](docs/PRODUCTION_TEST_RESULTS.md).
+
+Latency measurements use server clock calibration and are
+subject to the documented clock-stability assumptions.
+
 ### Backend regression tests
 
 Run the isolated service tests:
