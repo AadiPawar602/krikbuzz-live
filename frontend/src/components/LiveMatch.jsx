@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLiveBalls } from "../hooks/useLiveBalls";
 import { API_BASE_URL } from "../config/apiConfig";
@@ -9,7 +8,50 @@ import AskMatchPanel from "./AskMatchPanel";
 import PredictionPanel from "./PredictionPanel";
 import LeaderboardPanel from "./LeaderboardPanel";
 
+import "./LiveMatch.css";
+
 const MATCH_ID = "demo";
+
+function getDeliveryClass(ball) {
+    if (ball.wicket) return "delivery-wicket";
+    if (!ball.legalDelivery || ball.extraRuns > 0) return "delivery-extra";
+    if (ball.batterRuns === 6) return "delivery-six";
+    if (ball.batterRuns === 4) return "delivery-four";
+    if (ball.totalRuns === 0) return "delivery-dot";
+
+    return "delivery-run";
+}
+
+function getDeliveryLabel(ball) {
+    if (ball.wicket) return "W";
+    if (!ball.legalDelivery) return `${ball.totalRuns}E`;
+    if (ball.totalRuns === 0) return "•";
+
+    return String(ball.totalRuns);
+}
+
+function getDeliveryDescription(ball) {
+    const parts = [
+        `Over ${ball.overNumber}, ball ${ball.ballNumber}`,
+        ball.wicket
+            ? `Wicket, ${ball.totalRuns} runs`
+            : `${ball.totalRuns} ${ball.totalRuns === 1 ? "run" : "runs"}`
+    ];
+
+    if (ball.wicket && ball.wicketType) {
+        parts.push(ball.wicketType);
+    }
+
+    if (ball.extraRuns > 0) {
+        parts.push(`${ball.extraRuns} extras`);
+    }
+
+    if (!ball.legalDelivery) {
+        parts.push("Illegal delivery");
+    }
+
+    return parts.join(", ");
+}
 
 export default function LiveMatch({ token, user }) {
     const [scoreboard, setScoreboard] = useState(null);
@@ -90,23 +132,41 @@ export default function LiveMatch({ token, user }) {
 
     if (!scoreboard && scoreboardError) {
         return (
-            <main style={{ padding: "20px" }}>
-                <h2>Unable to load match</h2>
-                <p role="alert">{scoreboardError}</p>
+            <main className="match-dashboard">
+                <section className="match-state-card">
+                    <h1>Unable to load match</h1>
 
-                <button onClick={fetchScoreboard}>
-                    Retry
-                </button>
+                    <p role="alert">{scoreboardError}</p>
+
+                    <button
+                        type="button"
+                        onClick={fetchScoreboard}
+                    >
+                        Retry connection
+                    </button>
+                </section>
             </main>
         );
     }
 
     if (!scoreboard) {
         return (
-            <main style={{ padding: "20px" }}>
-                <p role="status">
-                    Loading live scoreboard...
-                </p>
+            <main className="match-dashboard">
+                <section
+                    className="match-state-card"
+                    aria-busy="true"
+                >
+                    <div
+                        className="match-loading-spinner"
+                        aria-hidden="true"
+                    />
+
+                    <h1>Connecting to the match</h1>
+
+                    <p role="status">
+                        Loading live scoreboard...
+                    </p>
+                </section>
             </main>
         );
     }
@@ -126,128 +186,312 @@ export default function LiveMatch({ token, user }) {
             ? scoreboard.team1
             : scoreboard.team2;
 
+    const isLive = scoreboard.status === "LIVE";
+
     return (
-        <main
-            style={{
-                padding: "20px",
-                fontFamily: "Arial",
-                maxWidth: "700px",
-                margin: "0 auto"
-            }}
-        >
-            <h1>{scoreboard.matchName}</h1>
+        <main className="match-dashboard">
 
-            <h2>
-                {scoreboard.team1} vs {scoreboard.team2}
-            </h2>
+            <div className="match-page-heading">
+                <div>
+                    <p className="match-eyebrow">
+                        MATCH CENTRE
+                    </p>
 
-            <section aria-label="Live scoreboard">
-                <h2>{battingTeam} batting</h2>
+                    <h1>{scoreboard.matchName}</h1>
 
-                <h2 style={{ fontSize: "36px" }}>
-                    {scoreboard.runs}/{scoreboard.wickets}
-                </h2>
+                    <p className="match-subtitle">
+                        T20 · Simulated cricket match
+                    </p>
+                </div>
 
-                <p>
-                    Overs: {scoreboard.overs} |
-                    Run Rate: {scoreboard.runRate}
-                </p>
+                <span
+                    className={
+                        isLive
+                            ? "match-status-badge match-status-live"
+                            : "match-status-badge"
+                    }
+                >
+                    <span
+                        className="match-status-dot"
+                        aria-hidden="true"
+                    />
 
-                <p>Innings: {scoreboard.innings}</p>
-                <p>Match status: {scoreboard.status}</p>
-                <p>Latest sequence: {scoreboard.latestSeq}</p>
+                    {scoreboard.status}
+                </span>
+            </div>
+
+            <section
+                className="match-score-card"
+                aria-label="Live scoreboard"
+            >
+                <div className="match-score-top">
+
+                    <div className="match-team-list">
+
+                        <div
+                            className={`match-team ${
+                                scoreboard.innings === 1
+                                    ? "match-team-active"
+                                    : ""
+                            }`}
+                        >
+                            <span
+                                className="match-team-flag"
+                                aria-hidden="true"
+                            >
+                                🇮🇳
+                            </span>
+
+                            <span>{scoreboard.team1}</span>
+
+                            {scoreboard.innings === 1 && (
+                                <span className="match-batting-label">
+                                    BATTING
+                                </span>
+                            )}
+                        </div>
+
+                        <div
+                            className={`match-team ${
+                                scoreboard.innings === 2
+                                    ? "match-team-active"
+                                    : ""
+                            }`}
+                        >
+                            <span
+                                className="match-team-flag"
+                                aria-hidden="true"
+                            >
+                                🇦🇺
+                            </span>
+
+                            <span>{scoreboard.team2}</span>
+
+                            {scoreboard.innings === 2 && (
+                                <span className="match-batting-label">
+                                    BATTING
+                                </span>
+                            )}
+                        </div>
+
+                    </div>
+
+                    <div className="match-score-display">
+
+                        <p className="match-score-caption">
+                            {battingTeam} batting
+                        </p>
+
+                        <div
+                            className="match-score-value"
+                            aria-label={`${scoreboard.runs} runs for ${scoreboard.wickets} wickets`}
+                        >
+                            {scoreboard.runs}
+                            <span>/</span>
+                            {scoreboard.wickets}
+                        </div>
+
+                        <p className="match-score-overs">
+                            {scoreboard.overs} / 20 overs
+                        </p>
+
+                    </div>
+                </div>
+
+                <div className="match-stat-grid">
+
+                    <div className="match-stat">
+                        <span>Run rate</span>
+                        <strong>
+                            {Number(scoreboard.runRate).toFixed(2)}
+                        </strong>
+                    </div>
+
+                    <div className="match-stat">
+                        <span>Innings</span>
+                        <strong>{scoreboard.innings}/2</strong>
+                    </div>
+
+                    <div className="match-stat">
+                        <span>Legal balls</span>
+                        <strong>
+                            {scoreboard.legalBalls}/120
+                        </strong>
+                    </div>
+
+                    <div className="match-stat">
+                        <span>Match cycle</span>
+                        <strong>{scoreboard.currentCycle}</strong>
+                    </div>
+
+                </div>
+
+                <div className="match-score-footer">
+
+                    <span
+                        className={`match-connection ${
+                            connected
+                                ? "match-connection-online"
+                                : "match-connection-offline"
+                        }`}
+                        role="status"
+                    >
+                        <span
+                            className="match-status-dot"
+                            aria-hidden="true"
+                        />
+
+                        {connected
+                            ? "Live connection"
+                            : "Disconnected"}
+                    </span>
+
+                    <span className="match-sequence">
+                        Event #{scoreboard.latestSeq}
+                    </span>
+
+                </div>
             </section>
 
-            <section aria-label="Live connection status">
-                <p role="status">
-                    WebSocket:{" "}
-                    {connected ? "Connected" : "Disconnected"}
-                </p>
+            {(!connected || error || scoreboardError) && (
+                <div className="match-network-notice">
 
-                {loading && (
+                    {!connected && (
+                        <p role="status">
+                            Live connection interrupted.
+                            Displaying the last available score.
+                        </p>
+                    )}
+
+                    {error && (
+                        <p role="alert">
+                            Live feed error: {error}
+                        </p>
+                    )}
+
+                    {scoreboardError && (
+                        <p role="alert">
+                            Scoreboard refresh error: {scoreboardError}
+                        </p>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={fetchScoreboard}
+                    >
+                        Refresh score
+                    </button>
+
+                </div>
+            )}
+
+            <section
+                className="match-deliveries-card"
+                aria-labelledby="recent-deliveries-title"
+            >
+                <div className="match-section-heading">
+                    <h2 id="recent-deliveries-title">
+                        Recent deliveries
+                    </h2>
+
+                    <span>Latest first</span>
+                </div>
+
+                {loading ? (
                     <p role="status">
                         Loading recent deliveries...
                     </p>
-                )}
-
-                {error && (
-                    <p role="alert">
-                        Live feed error: {error}
-                    </p>
-                )}
-
-                {scoreboardError && (
-                    <p role="alert">
-                        Scoreboard refresh error: {scoreboardError}
-                    </p>
-                )}
-            </section>
-
-            <section aria-label="Recent deliveries">
-                <h3>Recent Deliveries</h3>
-
-                {recentBalls.length === 0 ? (
+                ) : recentBalls.length === 0 ? (
                     <p>No deliveries available yet.</p>
                 ) : (
-                    <ul>
+                    <ul className="match-delivery-list">
                         {recentBalls.map((ball) => (
-                            <li key={ball.seq}>
-                                Over {ball.overNumber}.{ball.ballNumber}
-                                {" \u2014 "}
-                                {ball.wicket
-                                    ? "WICKET"
-                                    : `${ball.totalRuns} runs`}
+                            <li
+                                key={ball.seq}
+                                className="match-delivery-item"
+                                title={getDeliveryDescription(ball)}
+                                aria-label={getDeliveryDescription(ball)}
+                            >
+                                <span
+                                    className={`match-delivery-circle ${getDeliveryClass(ball)}`}
+                                    aria-hidden="true"
+                                >
+                                    {getDeliveryLabel(ball)}
+                                </span>
 
-                                {ball.extraRuns > 0 &&
-                                    ` (Extras: ${ball.extraRuns})`}
+                                <span className="match-delivery-number">
+                                    {ball.overNumber}.{ball.ballNumber}
+                                </span>
                             </li>
                         ))}
                     </ul>
                 )}
+
+                <div className="match-delivery-legend">
+                    <span>W — Wicket</span>
+                    <span>• — Dot ball</span>
+                    <span>E — Illegal delivery</span>
+                </div>
             </section>
 
-            {isFan && (
-                <PredictionPanel
-                    key={user.id ?? user.email ?? token}
-                    token={token}
-                    scoreboard={scoreboard}
-                />
-            )}
+            <div className="match-content-grid">
 
-            <LeaderboardPanel
-                matchCode={MATCH_ID}
-            />
+                <div className="match-primary-column">
 
-            <CommentaryPanel />
+                    <CommentaryPanel />
 
-            {isFan ? (
-                <>
-                    <AskMatchPanel token={token} />
+                    {isFan && (
+                        <AskMatchPanel token={token} />
+                    )}
 
-                    <ChatPanel
-                        token={token}
-                        user={user}
-                    />
-                </>
-            ) : (
-                <section
-                    aria-label="Fan features"
-                    style={{
-                        border: "1px solid #888",
-                        borderRadius: "12px",
-                        padding: "16px",
-                        marginTop: "20px"
-                    }}
-                >
-                    <h3>Fan Features</h3>
+                </div>
 
-                    <p>
-                        {user?.role === "ADMIN"
-                            ? "Predictions, Ask Match and Fan Chat are available only to FAN accounts."
-                            : "Sign in as a fan to access predictions, Ask Match and Fan Chat."}
-                    </p>
-                </section>
-            )}
+                <div className="match-secondary-column">
+
+                    {isFan && (
+                        <PredictionPanel
+                            key={user.id ?? user.email ?? token}
+                            token={token}
+                            scoreboard={scoreboard}
+                        />
+                    )}
+
+                    <LeaderboardPanel matchCode={MATCH_ID} />
+
+                    {isFan ? (
+                        <ChatPanel
+                            token={token}
+                            user={user}
+                        />
+                    ) : (
+                        <section
+                            className="match-fan-card"
+                            aria-label="Fan features"
+                        >
+                            <p className="match-eyebrow">
+                                JOIN THE ACTION
+                            </p>
+
+                            <h2>More than a scoreboard</h2>
+
+                            <p>
+                                {user?.role === "ADMIN"
+                                    ? "Predictions, Ask Match and Fan Chat are available only to FAN accounts."
+                                    : "Sign in as a fan to unlock interactive match features."}
+                            </p>
+
+                            <ul>
+                                <li>Predict the next over</li>
+                                <li>Climb the leaderboard</li>
+                                <li>Ask AI about the match</li>
+                                <li>Chat with cricket fans</li>
+                            </ul>
+                        </section>
+                    )}
+
+                </div>
+
+            </div>
         </main>
     );
 }

@@ -19,15 +19,30 @@ public class BallCommentary {
     @Column(nullable = false, length = 500)
     private String commentary;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private Source source;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    public enum Source {
+        AI,
+        FALLBACK,
+        LEGACY
+    }
 
     public BallCommentary() {
     }
 
     @PrePersist
     public void onCreate() {
+
         this.createdAt = LocalDateTime.now();
+
+        if (this.source == null) {
+            this.source = Source.LEGACY;
+        }
     }
 
     public Long getId() {
@@ -48,6 +63,14 @@ public class BallCommentary {
 
     public void setCommentary(String commentary) {
         this.commentary = commentary;
+    }
+
+    public Source getSource() {
+        return source == null ? Source.LEGACY : source;
+    }
+
+    public void setSource(Source source) {
+        this.source = source;
     }
 
     public LocalDateTime getCreatedAt() {

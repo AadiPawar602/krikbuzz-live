@@ -14,11 +14,13 @@ import java.util.List;
 @Component
 public class CommentaryRecoveryScheduler {
 
-    private static final Logger logger = LoggerFactory.getLogger(CommentaryRecoveryScheduler.class);
+    private static final Logger logger = LoggerFactory.getLogger(
+            CommentaryRecoveryScheduler.class);
 
     private static final int BATCH_SIZE = 2;
 
     private final BallCommentaryRepository commentaryRepository;
+
     private final CommentaryGenerationService commentaryGenerationService;
 
     public CommentaryRecoveryScheduler(
@@ -33,6 +35,7 @@ public class CommentaryRecoveryScheduler {
     public void recoverMissingCommentary() {
 
         try {
+
             List<Long> ballIds = commentaryRepository
                     .findCompletedOversMissingCommentary(
                             PageRequest.of(0, BATCH_SIZE));
@@ -42,14 +45,19 @@ public class CommentaryRecoveryScheduler {
             }
 
             logger.info(
-                    "Found {} completed overs requiring commentary recovery",
+                    "Found {} completed overs requiring "
+                            + "fallback commentary recovery",
                     ballIds.size());
 
             for (Long ballId : ballIds) {
-                commentaryGenerationService.generateCommentary(ballId);
+
+                // Historical recovery must not consume AI quota.
+                commentaryGenerationService
+                        .recoverCommentary(ballId);
             }
 
         } catch (Exception exception) {
+
             logger.error(
                     "Commentary recovery scan failed",
                     exception);

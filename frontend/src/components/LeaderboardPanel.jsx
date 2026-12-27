@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { API_URL } from "../config/apiConfig";
 
@@ -88,126 +87,195 @@ export default function LeaderboardPanel({
 
     }, [matchCode]);
 
-    function getRankLabel(rank) {
-        switch (rank) {
+    function getInitials(name) {
+        return (name || "Fan")
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((part) => part[0].toUpperCase())
+            .join("") || "F";
+    }
+
+    function getRankClass(rank) {
+        switch (Number(rank)) {
             case 1:
-                return "\u{1F947} 1";
+                return "rank-gold";
             case 2:
-                return "\u{1F948} 2";
+                return "rank-silver";
             case 3:
-                return "\u{1F949} 3";
+                return "rank-bronze";
             default:
-                return rank;
+                return "rank-standard";
         }
     }
 
-    const cellStyle = {
-        padding: "12px 8px",
-        textAlign: "left",
-        borderBottom: "1px solid #888"
-    };
+    function getAccuracy(fan) {
+        const total = Number(fan.totalPredictions);
+        const correct = Number(fan.correctPredictions);
+
+        return total > 0
+            ? Math.round((correct / total) * 100)
+            : 0;
+    }
 
     return (
         <section
+            className="leaderboard-card"
             aria-labelledby="leaderboard-heading"
-            style={{
-                border: "1px solid #888",
-                borderRadius: "12px",
-                padding: "16px",
-                marginTop: "20px"
-            }}
         >
-            <h3 id="leaderboard-heading">
-                {"\u{1F3C6}"} Live Leaderboard
-            </h3>
+            <header className="leaderboard-header">
+                <div>
+                    <span className="leaderboard-eyebrow">
+                        FAN COMPETITION
+                    </span>
 
-            <small>
-                Automatically refreshes every 3 seconds.
-            </small>
+                    <h3 id="leaderboard-heading">
+                        Live Leaderboard
+                    </h3>
+
+                    <p>
+                        Predict. Earn points. Climb the ranks.
+                    </p>
+                </div>
+
+                <span
+                    className="leaderboard-trophy"
+                    aria-hidden="true"
+                >
+                    🏆
+                </span>
+            </header>
+
+            <div className="leaderboard-meta">
+                <span>
+                    {leaderboard.length}{" "}
+                    {leaderboard.length === 1
+                        ? "participant"
+                        : "participants"}
+                </span>
+
+                <span className="leaderboard-refresh">
+                    <span
+                        className="leaderboard-live-dot"
+                        aria-hidden="true"
+                    />
+                    {error ? "Retrying" : "Auto-refresh"}
+                </span>
+            </div>
 
             {loading && (
-                <p role="status">
+                <div
+                    className="leaderboard-state"
+                    role="status"
+                >
                     Loading leaderboard...
-                </p>
+                </div>
             )}
 
             {error && (
-                <p
+                <div
+                    className="leaderboard-error"
                     role="alert"
-                    style={{ color: "#ef4444" }}
                 >
                     {error}. Retrying automatically.
+
                     {leaderboard.length > 0 &&
                         " Showing last available results."}
-                </p>
+                </div>
             )}
 
             {!loading &&
                 !error &&
                 leaderboard.length === 0 && (
-                    <p role="status">
-                        No predictions yet.
-                        Be the first to join the leaderboard!
-                    </p>
+                    <div
+                        className="leaderboard-state"
+                        role="status"
+                    >
+                        <span aria-hidden="true">🏆</span>
+
+                        <strong>No predictions yet</strong>
+
+                        <p>
+                            Make your first prediction and
+                            start earning points.
+                        </p>
+                    </div>
                 )}
 
             {leaderboard.length > 0 && (
                 <div
+                    className="leaderboard-table-wrapper"
                     tabIndex={0}
                     role="region"
                     aria-label="Leaderboard rankings"
-                    style={{
-                        overflowX: "auto",
-                        marginTop: "12px"
-                    }}
                 >
                     <table
+                        className="leaderboard-table"
                         aria-label="Fan prediction leaderboard"
-                        style={{
-                            width: "100%",
-                            borderCollapse: "collapse"
-                        }}
                     >
                         <thead>
                             <tr>
-                                <th scope="col" style={cellStyle}>
-                                    Rank
-                                </th>
-
-                                <th scope="col" style={cellStyle}>
-                                    Fan
-                                </th>
-
-                                <th scope="col" style={cellStyle}>
-                                    Correct
-                                </th>
-
-                                <th scope="col" style={cellStyle}>
-                                    Points
-                                </th>
+                                <th scope="col">Rank</th>
+                                <th scope="col">Fan</th>
+                                <th scope="col">Correct</th>
+                                <th scope="col">Points</th>
                             </tr>
                         </thead>
 
                         <tbody>
                             {leaderboard.map((fan) => (
-                                <tr key={fan.userId}>
-                                    <td style={cellStyle}>
-                                        {getRankLabel(fan.rank)}
+                                <tr
+                                    key={fan.userId}
+                                    className={
+                                        Number(fan.rank) === 1
+                                            ? "leaderboard-first"
+                                            : ""
+                                    }
+                                >
+                                    <td>
+                                        <span
+                                            className={
+                                                `leaderboard-rank ${getRankClass(fan.rank)}`
+                                            }
+                                            aria-label={`Rank ${fan.rank}`}
+                                        >
+                                            {fan.rank}
+                                        </span>
                                     </td>
 
-                                    <td style={cellStyle}>
-                                        {fan.name}
+                                    <td>
+                                        <div className="leaderboard-fan">
+                                            <span
+                                                className="leaderboard-avatar"
+                                                aria-hidden="true"
+                                            >
+                                                {getInitials(fan.name)}
+                                            </span>
+
+                                            <span className="leaderboard-name">
+                                                {fan.name}
+                                            </span>
+                                        </div>
                                     </td>
 
-                                    <td style={cellStyle}>
-                                        {fan.correctPredictions}/
-                                        {fan.totalPredictions}
+                                    <td>
+                                        <div className="leaderboard-accuracy">
+                                            <strong>
+                                                {fan.correctPredictions}/
+                                                {fan.totalPredictions}
+                                            </strong>
+
+                                            <small>
+                                                {getAccuracy(fan)}%
+                                            </small>
+                                        </div>
                                     </td>
 
-                                    <td style={cellStyle}>
-                                        <strong>
+                                    <td>
+                                        <span className="leaderboard-points">
                                             {fan.totalPoints}
-                                        </strong>
+                                        </span>
                                     </td>
                                 </tr>
                             ))}
@@ -215,6 +283,16 @@ export default function LeaderboardPanel({
                     </table>
                 </div>
             )}
+
+            <footer className="leaderboard-footer">
+                <span>
+                    <strong>+10</strong> Correct prediction
+                </span>
+
+                <span>
+                    <strong>+3</strong> Adjacent bucket
+                </span>
+            </footer>
         </section>
     );
 }

@@ -1,14 +1,26 @@
-
 import { useState } from "react";
 import { API_URL } from "../config/apiConfig";
 
-const BUCKETS = ["0-5", "6-10", "11+"];
+const BUCKETS = [
+    {
+        value: "0-5",
+        label: "Low scoring"
+    },
+    {
+        value: "6-10",
+        label: "Moderate"
+    },
+    {
+        value: "11+",
+        label: "High scoring"
+    }
+];
 
 export default function PredictionPanel({
     token,
     scoreboard
 }) {
-    const [selectedBucket, setSelectedBucket] = useState("");
+    const [selection, setSelection] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [submittedPredictions, setSubmittedPredictions] = useState({});
     const [feedback, setFeedback] = useState(null);
@@ -26,11 +38,18 @@ export default function PredictionPanel({
     const predictionKey =
         `${matchCode}-${cycle}-${innings}-${over}`;
 
+    const selectedBucket =
+        selection?.key === predictionKey
+            ? selection.bucket
+            : "";
+
     const submittedPrediction =
         submittedPredictions[predictionKey];
 
     const currentFeedback =
-        feedback?.key === predictionKey ? feedback : null;
+        feedback?.key === predictionKey
+            ? feedback
+            : null;
 
     const canSubmit =
         token &&
@@ -67,8 +86,10 @@ export default function PredictionPanel({
             const data = await response.json().catch(() => null);
 
             if (!response.ok) {
-                if (response.status === 401 ||
-                    response.status === 403) {
+                if (
+                    response.status === 401 ||
+                    response.status === 403
+                ) {
                     throw new Error(
                         "Please sign in as a fan to submit predictions."
                     );
@@ -107,7 +128,7 @@ export default function PredictionPanel({
                 message: `Prediction submitted: ${data.bucket} runs for over ${data.over}.`
             });
 
-            setSelectedBucket("");
+            setSelection(null);
 
         } catch (err) {
             setFeedback({
@@ -123,112 +144,172 @@ export default function PredictionPanel({
 
     return (
         <section
+            className="prediction-card"
             aria-labelledby="prediction-heading"
-            style={{
-                border: "1px solid #888",
-                borderRadius: "12px",
-                padding: "16px",
-                marginTop: "20px"
-            }}
         >
-            <h3 id="prediction-heading">
-                Predict the Next Over
-            </h3>
+            <header className="prediction-header">
+                <div>
+                    <span className="prediction-eyebrow">
+                        FAN CHALLENGE
+                    </span>
 
-            <p>
-                Correct prediction: 10 points.
-                Adjacent bucket: 3 points.
-            </p>
+                    <h3 id="prediction-heading">
+                        Predict the Next Over
+                    </h3>
+
+                    <p>
+                        Read the game. Make your call.
+                    </p>
+                </div>
+
+                <span
+                    className="prediction-icon"
+                    aria-hidden="true"
+                >
+                    🎯
+                </span>
+            </header>
+
+            <div className="prediction-rewards">
+                <div>
+                    <strong>+10</strong>
+                    <span>Correct prediction</span>
+                </div>
+
+                <div>
+                    <strong>+3</strong>
+                    <span>Adjacent bucket</span>
+                </div>
+            </div>
 
             {!token ? (
-                <p>Sign in as a fan to make predictions.</p>
+                <div
+                    className="prediction-state"
+                    role="status"
+                >
+                    Sign in as a fan to make predictions.
+                </div>
             ) : !predictionsOpen ? (
-                <p role="status">
-                    Predictions are currently closed.
-                    Wait for the next innings.
-                </p>
+                <div
+                    className="prediction-state"
+                    role="status"
+                >
+                    <span aria-hidden="true">🔒</span>
+
+                    <strong>Predictions closed</strong>
+
+                    <p>
+                        Wait for the next eligible over.
+                    </p>
+                </div>
             ) : (
                 <>
-                    <p>
-                        Innings {innings} | Over {over}
-                    </p>
+                    <div className="prediction-target">
+                        <div>
+                            <span>YOUR TARGET</span>
+
+                            <strong>Over {over}</strong>
+
+                            <small>
+                                Innings {innings}
+                            </small>
+                        </div>
+
+                        <span
+                            className={
+                                submittedPrediction
+                                    ? "prediction-status prediction-status-submitted"
+                                    : "prediction-status prediction-status-open"
+                            }
+                        >
+                            {submittedPrediction
+                                ? "Submitted"
+                                : "Open"}
+                        </span>
+                    </div>
 
                     {submittedPrediction ? (
-                        <p role="status">
-                            Your prediction:{" "}
+                        <div
+                            className="prediction-confirmation"
+                            role="status"
+                        >
+                            <span aria-hidden="true">✓</span>
+
                             <strong>
-                                {submittedPrediction.bucket} runs
+                                Prediction locked in!
                             </strong>
-                            . Waiting for the over to finish.
-                        </p>
+
+                            <p>
+                                You predicted{" "}
+                                <strong>
+                                    {submittedPrediction.bucket} runs
+                                </strong>
+                                .
+                            </p>
+
+                            <small>
+                                Waiting for the over to finish.
+                            </small>
+                        </div>
                     ) : (
-                        <form onSubmit={submitPrediction}>
-                            <fieldset
-                                disabled={submitting}
-                                style={{
-                                    border: "none",
-                                    padding: 0,
-                                    margin: 0
-                                }}
-                            >
+                        <form
+                            className="prediction-form"
+                            onSubmit={submitPrediction}
+                        >
+                            <fieldset disabled={submitting}>
                                 <legend>
                                     How many runs will be scored?
                                 </legend>
 
-                                <div
-                                    style={{
-                                        display: "flex",
-                                        flexWrap: "wrap",
-                                        gap: "12px",
-                                        margin: "12px 0"
-                                    }}
-                                >
+                                <div className="prediction-buckets">
                                     {BUCKETS.map((bucket) => (
                                         <label
-                                            key={bucket}
-                                            style={{
-                                                display: "flex",
-                                                alignItems: "center",
-                                                gap: "6px",
-                                                border: "1px solid #888",
-                                                borderRadius: "8px",
-                                                padding: "12px",
-                                                cursor: "pointer"
-                                            }}
+                                            key={bucket.value}
+                                            className={
+                                                `prediction-bucket ${
+                                                    selectedBucket === bucket.value
+                                                        ? "prediction-bucket-selected"
+                                                        : ""
+                                                }`
+                                            }
                                         >
                                             <input
                                                 type="radio"
                                                 name="predictionBucket"
-                                                value={bucket}
+                                                value={bucket.value}
                                                 checked={
-                                                    selectedBucket === bucket
+                                                    selectedBucket === bucket.value
                                                 }
                                                 onChange={() =>
-                                                    setSelectedBucket(bucket)
+                                                    setSelection({
+                                                        key: predictionKey,
+                                                        bucket: bucket.value
+                                                    })
                                                 }
                                                 required
                                             />
 
-                                            {bucket} runs
+                                            <strong>
+                                                {bucket.value}
+                                            </strong>
+
+                                            <span>runs</span>
+
+                                            <small>
+                                                {bucket.label}
+                                            </small>
                                         </label>
                                     ))}
                                 </div>
 
                                 <button
+                                    className="prediction-submit"
                                     type="submit"
                                     disabled={!canSubmit}
-                                    style={{
-                                        width: "100%",
-                                        padding: "12px",
-                                        borderRadius: "8px",
-                                        cursor: canSubmit
-                                            ? "pointer"
-                                            : "not-allowed"
-                                    }}
                                 >
                                     {submitting
                                         ? "Submitting..."
-                                        : "Submit Prediction"}
+                                        : "Lock in Prediction"}
                                 </button>
                             </fieldset>
                         </form>
@@ -237,26 +318,28 @@ export default function PredictionPanel({
             )}
 
             {currentFeedback && (
-                <p
+                <div
+                    className={
+                        `prediction-feedback prediction-feedback-${currentFeedback.type}`
+                    }
                     role={
                         currentFeedback.type === "error"
                             ? "alert"
                             : "status"
                     }
-                    style={{
-                        color: currentFeedback.type === "error"
-                            ? "#ef4444"
-                            : "#16a34a"
-                    }}
                 >
                     {currentFeedback.message}
-                </p>
+                </div>
             )}
 
-            <small>
-                Predictions lock when the target over starts.
-                Only one prediction per fan per over is allowed.
-            </small>
+            <footer className="prediction-footer">
+                <span aria-hidden="true">🔒</span>
+
+                <small>
+                    Predictions lock when the target over starts.
+                    One prediction per fan per over.
+                </small>
+            </footer>
         </section>
     );
 }

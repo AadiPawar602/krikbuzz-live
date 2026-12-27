@@ -2,6 +2,7 @@
 import { useState } from "react";
 import LiveMatch from "./components/LiveMatch";
 import AuthPanel from "./components/AuthPanel";
+import "./App.css";
 
 const AUTH_STORAGE_KEY = "krikbuzz_auth";
 
@@ -76,70 +77,129 @@ function App() {
         setShowAuth(false);
     }
 
+    const userInitial =
+        auth?.user?.name?.trim()?.charAt(0)?.toUpperCase() || "U";
+
     return (
-        <div>
-            <header
-                style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: "12px",
-                    padding: "12px 20px",
-                    borderBottom: "1px solid #888"
-                }}
-            >
-                <strong style={{ fontSize: "22px" }}>
-                    Krikbuzz Live
-                </strong>
+        <div className="app-shell">
 
-                {auth ? (
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            flexWrap: "wrap",
-                            gap: "12px"
-                        }}
-                    >
-                        <span>
-                            Welcome, {auth.user.name}
-                        </span>
+            <header className="app-header">
+                <div className="header-inner">
 
-                        <small>
-                            {auth.user.role}
-                        </small>
+                    <div className="app-brand">
+                        <div
+                            className="brand-icon"
+                            aria-hidden="true"
+                        >
+                            🏏
+                        </div>
 
-                        <button onClick={handleLogout}>
-                            Logout
-                        </button>
+                        <div className="brand-copy">
+                            <strong className="brand-name">
+                                Krikbuzz Live
+                            </strong>
+
+                            <span className="brand-tagline">
+                                Cricket. Live. Connected.
+                            </span>
+                        </div>
                     </div>
-                ) : (
-                    <button
-                        onClick={() =>
-                            setShowAuth((previous) => !previous)
-                        }
-                        aria-expanded={showAuth}
-                    >
-                        {showAuth
-                            ? "Close Login"
-                            : "Login / Sign Up"}
-                    </button>
-                )}
+
+                    <div className="header-actions">
+                        {auth ? (
+                            <>
+                                <div className="user-profile">
+
+                                    <div
+                                        className="user-avatar"
+                                        aria-hidden="true"
+                                    >
+                                        {userInitial}
+                                    </div>
+
+                                    <div className="user-details">
+                                        <span
+                                            className="user-name"
+                                            title={auth.user.name}
+                                        >
+                                            {auth.user.name}
+                                        </span>
+
+                                        <span className="user-role">
+                                            {auth.user.role}
+                                        </span>
+                                    </div>
+
+                                </div>
+
+                                <button
+                                    type="button"
+                                    className="secondary-button"
+                                    onClick={handleLogout}
+                                >
+                                    Logout
+                                </button>
+                            </>
+                        ) : (
+                            <button
+                                type="button"
+                                className="primary-button"
+                                onClick={() =>
+                                    setShowAuth(
+                                        (previous) => !previous
+                                    )
+                                }
+                                aria-expanded={showAuth}
+                                aria-controls={
+                                    showAuth
+                                        ? "account-authentication"
+                                        : undefined
+                                }
+                            >
+                                {showAuth
+                                    ? "Close Login"
+                                    : "Login / Sign Up"}
+                            </button>
+                        )}
+                    </div>
+
+                </div>
             </header>
 
             {!auth && showAuth && (
-                <section aria-label="Account authentication">
+                <section
+                    id="account-authentication"
+                    className="auth-section"
+                    aria-label="Account authentication"
+                >
                     <AuthPanel
                         onAuthenticated={handleAuthenticated}
                     />
                 </section>
             )}
 
-            <LiveMatch
-                token={auth?.token ?? null}
-                user={auth?.user ?? null}
-            />
+            <div className="app-content">
+                <LiveMatch
+                    token={auth?.token ?? null}
+                    user={auth?.user ?? null}
+                />
+            </div>
+
+            <footer className="app-footer">
+                <p className="footer-brand">
+                    Krikbuzz Live
+                </p>
+
+                <p>
+                    Real-time cricket. AI-powered insights.
+                    Fan engagement.
+                </p>
+
+                <p>
+                    Simulated cricket match · Demonstration project
+                </p>
+            </footer>
+
         </div>
     );
 }

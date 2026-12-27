@@ -2,42 +2,94 @@
 package com.krikbuzz.backend.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class GeminiService {
 
         private static final long QUOTA_COOLDOWN_MS = 30 * 60 * 1000L;
 
-        private static final int MAX_ATTEMPTS = 3;
+        private static final long OUTAGE_COOLDOWN_MS = 60 * 1000L;
 
-        private static final long INITIAL_RETRY_DELAY_MS = 1000L;
+        private static final long COMMENTARY_INTERVAL_MS = 4 * 60 * 1000L;
+
+        private static final Pattern RETRY_DELAY_PATTERN = Pattern.compile(
+                        "\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"");
 
         private final RestClient restClient;
         private final String apiKey;
         private final String model;
 
-        private volatile long quotaBlockedUntil = 0;
+        private final AtomicLong quotaBlockedUntil = new AtomicLong(0);
+
+        private final AtomicLong nextCommentaryRequestAt = new AtomicLong(0);
 
         public GeminiService(
                         @Value("${app.gemini.base-url}") String baseUrl,
                         @Value("${app.gemini.api-key}") String apiKey,
                         @Value("${app.gemini.model}") String model) {
 
+                SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+
+                requestFactory.setConnectTimeout(5000);
+                requestFactory.setReadTimeout(20000);
+
                 this.restClient = RestClient.builder()
                                 .baseUrl(baseUrl)
+                                .requestFactory(requestFactory)
                                 .build();
 
                 this.apiKey = apiKey;
                 this.model = model;
         }
 
-        // Plain-text generation for Ask Match and chat moderation.
+        public boolean isAvailable() {
+
+                return apiKey != null
+                                && !apiKey.isBlank()
+                                && System.currentTimeMillis() >= quotaBlockedUntil.get();
+        }
+
+        public boolean isCommentaryAvailable() {
+
+                return isAvailable()
+                                && System.currentTimeMillis() >= nextCommentaryRequestAt.get();
+        }
+
+        private boolean reserveCommentaryRequest() {
+
+                while (isAvailable()) {
+
+                        long now = System.currentTimeMillis();
+
+                        long nextAllowed = nextCommentaryRequestAt.get();
+
+                        if (now < nextAllowed) {
+                                return false;
+                        }
+
+                        if (nextCommentaryRequestAt.compareAndSet(
+                                        nextAllowed,
+                                        now + COMMENTARY_INTERVAL_MS)) {
+
+                                return true;
+                        }
+                }
+
+                return false;
+        }
+
+        // Plain-text generation for Ask Match and moderation.
         public String generateText(String prompt) {
 
                 Map<String, Object> generationConfig = Map.of(
@@ -46,8 +98,15 @@ public class GeminiService {
                 return generateContent(prompt, generationConfig);
         }
 
-        // Structured JSON generation for ball-by-ball commentary.
+        // Structured generation for ball-by-ball commentary.
         public String generateCommentary(String prompt) {
+
+                if (!reserveCommentaryRequest()) {
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini commentary request budget "
+                                                        + "is temporarily unavailable.");
+                }
 
                 Map<String, Object> responseSchema = Map.of(
                                 "type", "OBJECT",
@@ -64,7 +123,9 @@ public class GeminiService {
                                                                                                                 "type",
                                                                                                                 "STRING")),
                                                                                 "required",
-                                                                                List.of("seq", "commentary")))),
+                                                                                List.of(
+                                                                                                "seq",
+                                                                                                "commentary")))),
                                 "required", List.of("commentaries"));
 
                 Map<String, Object> generationConfig = Map.of(
@@ -74,15 +135,14 @@ public class GeminiService {
                 return generateContent(prompt, generationConfig);
         }
 
-        // Shared Gemini request, retry and response extraction logic.
         private String generateContent(
                         String prompt,
                         Map<String, Object> generationConfig) {
 
-                if (System.currentTimeMillis() < quotaBlockedUntil) {
+                if (!isAvailable()) {
 
                         throw new GeminiUnavailableException(
-                                        "Gemini API quota is temporarily unavailable.");
+                                        "Gemini API is temporarily unavailable.");
                 }
 
                 Map<String, Object> request = Map.of(
@@ -92,66 +152,130 @@ public class GeminiService {
                                                                                 Map.of("text", prompt)))),
                                 "generationConfig", generationConfig);
 
-                Map<?, ?> response = null;
+                try {
 
-                for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+                        Map<?, ?> response = restClient.post()
+                                        .uri("/models/{model}:generateContent", model)
+                                        .header("x-goog-api-key", apiKey)
+                                        .body(request)
+                                        .retrieve()
+                                        .body(Map.class);
+
+                        return extractText(response);
+
+                } catch (RestClientResponseException exception) {
+
+                        int statusCode = exception.getStatusCode().value();
+
+                        if (statusCode == 429) {
+
+                                long cooldown = resolveRetryDelay(exception);
+
+                                blockRequests(cooldown);
+
+                        } else if (statusCode >= 500) {
+
+                                blockRequests(OUTAGE_COOLDOWN_MS);
+
+                        } else if (statusCode == 401
+                                        || statusCode == 403) {
+
+                                blockRequests(QUOTA_COOLDOWN_MS);
+                        }
+
+                        throw new GeminiUnavailableException(
+                                        "Gemini API failed with HTTP " + statusCode,
+                                        exception);
+
+                } catch (RestClientException exception) {
+
+                        blockRequests(OUTAGE_COOLDOWN_MS);
+
+                        throw new GeminiUnavailableException(
+                                        "Unable to connect to Gemini API.",
+                                        exception);
+                }
+        }
+
+        private void blockRequests(long cooldownMs) {
+
+                long blockedUntil = System.currentTimeMillis() + cooldownMs;
+
+                quotaBlockedUntil.accumulateAndGet(
+                                blockedUntil,
+                                Math::max);
+        }
+
+        private long resolveRetryDelay(
+                        RestClientResponseException exception) {
+
+                long retryDelayMs = 0;
+
+                if (exception.getResponseHeaders() != null) {
+
+                        String retryAfter = exception
+                                        .getResponseHeaders()
+                                        .getFirst("Retry-After");
+
+                        if (retryAfter != null) {
+
+                                try {
+
+                                        long seconds = Long.parseLong(retryAfter.trim());
+
+                                        if (seconds > 0) {
+
+                                                retryDelayMs = Math.multiplyExact(
+                                                                seconds,
+                                                                1000L);
+                                        }
+
+                                } catch (NumberFormatException
+                                                | ArithmeticException ignored) {
+                                        // Try the response body instead.
+                                }
+                        }
+                }
+
+                String responseBody = exception.getResponseBodyAsString();
+
+                Matcher matcher = RETRY_DELAY_PATTERN.matcher(responseBody);
+
+                while (matcher.find()) {
 
                         try {
 
-                                response = restClient.post()
-                                                .uri("/models/{model}:generateContent", model)
-                                                .header("x-goog-api-key", apiKey)
-                                                .body(request)
-                                                .retrieve()
-                                                .body(Map.class);
+                                double seconds = Double.parseDouble(matcher.group(1));
 
-                                break;
+                                if (Double.isFinite(seconds)
+                                                && seconds > 0
+                                                && seconds < Long.MAX_VALUE / 2000.0) {
 
-                        } catch (RestClientResponseException exception) {
+                                        long bodyDelay = (long) Math.ceil(seconds * 1000);
 
-                                int statusCode = exception.getStatusCode().value();
-
-                                String responseBody = exception.getResponseBodyAsString();
-
-                                if (statusCode == 429) {
-
-                                        quotaBlockedUntil = System.currentTimeMillis()
-                                                        + QUOTA_COOLDOWN_MS;
-
-                                        throw new GeminiUnavailableException(
-                                                        "Gemini API failed with HTTP "
-                                                                        + statusCode + ": " + responseBody,
-                                                        exception);
+                                        retryDelayMs = Math.max(
+                                                        retryDelayMs,
+                                                        bodyDelay);
                                 }
 
-                                if (statusCode == 503
-                                                && attempt < MAX_ATTEMPTS) {
-
-                                        long delay = INITIAL_RETRY_DELAY_MS
-                                                        * (1L << (attempt - 1));
-
-                                        try {
-
-                                                Thread.sleep(delay);
-
-                                        } catch (InterruptedException interruptedException) {
-
-                                                Thread.currentThread().interrupt();
-
-                                                throw new GeminiUnavailableException(
-                                                                "Gemini retry interrupted.",
-                                                                interruptedException);
-                                        }
-
-                                        continue;
-                                }
-
-                                throw new GeminiUnavailableException(
-                                                "Gemini API failed with HTTP "
-                                                                + statusCode + ": " + responseBody,
-                                                exception);
+                        } catch (NumberFormatException ignored) {
+                                // Use the default cooldown if necessary.
                         }
                 }
+
+                if (retryDelayMs <= 0
+                                || retryDelayMs > Long.MAX_VALUE / 2) {
+
+                        return QUOTA_COOLDOWN_MS;
+                }
+
+                // Add a small safety margin.
+                return Math.max(
+                                OUTAGE_COOLDOWN_MS,
+                                retryDelayMs + 5000L);
+        }
+
+        private String extractText(Map<?, ?> response) {
 
                 if (response == null) {
 
@@ -159,27 +283,27 @@ public class GeminiService {
                                         "Gemini returned an empty response.");
                 }
 
-                List<?> candidates = (List<?>) response.get("candidates");
-
-                if (candidates == null || candidates.isEmpty()) {
+                if (!(response.get("candidates") instanceof List<?> candidates)
+                                || candidates.isEmpty()) {
 
                         throw new GeminiUnavailableException(
                                         "Gemini returned no candidates.");
                 }
 
-                Map<?, ?> candidate = (Map<?, ?>) candidates.get(0);
+                if (!(candidates.get(0) instanceof Map<?, ?> candidate)) {
 
-                Map<?, ?> content = (Map<?, ?>) candidate.get("content");
+                        throw new GeminiUnavailableException(
+                                        "Gemini returned an invalid candidate.");
+                }
 
-                if (content == null) {
+                if (!(candidate.get("content") instanceof Map<?, ?> content)) {
 
                         throw new GeminiUnavailableException(
                                         "Gemini returned no content.");
                 }
 
-                List<?> parts = (List<?>) content.get("parts");
-
-                if (parts == null || parts.isEmpty()) {
+                if (!(content.get("parts") instanceof List<?> parts)
+                                || parts.isEmpty()) {
 
                         throw new GeminiUnavailableException(
                                         "Gemini returned no text.");
@@ -191,13 +315,16 @@ public class GeminiService {
 
                         if (part instanceof Map<?, ?> partMap) {
 
-                                if (Boolean.TRUE.equals(partMap.get("thought"))) {
+                                if (Boolean.TRUE.equals(
+                                                partMap.get("thought"))) {
+
                                         continue;
                                 }
 
                                 Object text = partMap.get("text");
 
                                 if (text instanceof String value) {
+
                                         generatedText.append(value);
                                 }
                         }

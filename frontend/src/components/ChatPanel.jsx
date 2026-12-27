@@ -1,38 +1,44 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE_URL, CHAT_WS_URL } from "../config/apiConfig";
 
 const MATCH_ID = "demo";
+const RECONNECT_DELAY_MS = 3000;
 
 export default function ChatPanel({ token, user }) {
     const [messages, setMessages] = useState([]);
     const [text, setText] = useState("");
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
-    const [error, setError] = useState("");
+    const [connected, setConnected] = useState(false);
+
+    const [historyError, setHistoryError] = useState("");
+    const [connectionError, setConnectionError] = useState("");
+    const [sendError, setSendError] = useState("");
 
     const socketRef = useRef(null);
-    const lastMessageIdRef = useRef(0);
-    const messagesEndRef = useRef(null);
+    const messageListRef = useRef(null);
 
     const addMessage = useCallback((message) => {
+        if (!message || message.id == null) return;
+
         setMessages((previous) => {
-            if (previous.some((item) => item.id === message.id)) {
+            if (previous.some(
+                (item) => item.id === message.id
+            )) {
                 return previous;
             }
 
-            lastMessageIdRef.current = Math.max(
-                lastMessageIdRef.current,
-                message.id
+            return [...previous, message].sort(
+                (a, b) => Number(a.id) - Number(b.id)
             );
-
-            return [...previous, message];
         });
     }, []);
 
     // Load persisted chat history.
     useEffect(() => {
         let active = true;
+
+        const controller = new AbortController();
 
         async function loadHistory() {
             try {
@@ -41,23 +47,35 @@ export default function ChatPanel({ token, user }) {
                     {
                         headers: {
                             Authorization: `Bearer ${token}`
-                        }
+                        },
+                        signal: controller.signal
                     }
                 );
 
                 if (!response.ok) {
-                    throw new Error("Unable to load chat history.");
+                    throw new Error(
+                        "Unable to load chat history."
+                    );
                 }
 
                 const history = await response.json();
 
+                if (!Array.isArray(history)) {
+                    throw new Error(
+                        "Invalid chat history response."
+                    );
+                }
+
                 if (active) {
                     history.forEach(addMessage);
+                    setHistoryError("");
                 }
+
             } catch (err) {
-                if (active) {
-                    setError(err.message);
+                if (active && err.name !== "AbortError") {
+                    setHistoryError(err.message);
                 }
+
             } finally {
                 if (active) {
                     setLoading(false);
@@ -69,58 +87,102 @@ export default function ChatPanel({ token, user }) {
 
         return () => {
             active = false;
+            controller.abort();
         };
+
     }, [token, addMessage]);
 
-    // Connect to live chat updates.
+    // Connect and automatically reconnect to live chat.
     useEffect(() => {
-        const socket = new WebSocket(
-            `${CHAT_WS_URL}?matchId=${encodeURIComponent(MATCH_ID)}`
-        );
+        let active = true;
+        let reconnectTimer = null;
 
-        socketRef.current = socket;
+        function connect() {
+            if (!active) return;
 
-        socket.onopen = () => {
-            setError("");
-        };
+            const socket = new WebSocket(
+                `${CHAT_WS_URL}?matchId=${encodeURIComponent(MATCH_ID)}`
+            );
 
-        socket.onmessage = (event) => {
-            try {
-                const payload = JSON.parse(event.data);
+            socketRef.current = socket;
 
-                if (payload.type === "chat" && payload.message) {
-                    setError("");
-                    addMessage(payload.message);
+            socket.onopen = () => {
+                if (!active) return;
+
+                setConnected(true);
+                setConnectionError("");
+            };
+
+            socket.onmessage = (event) => {
+                if (!active) return;
+
+                try {
+                    const payload = JSON.parse(event.data);
+
+                    if (
+                        payload.type === "chat" &&
+                        payload.message
+                    ) {
+                        addMessage(payload.message);
+                    }
+
+                } catch {
+                    setConnectionError(
+                        "Received an invalid chat message."
+                    );
                 }
-            } catch {
-                setError("Received an invalid chat message.");
-            }
-        };
+            };
 
-        socket.onerror = () => {
-            setError("Chat connection error.");
-        };
+            socket.onerror = () => {
+                if (!active) return;
 
-        socket.onclose = () => {
-            if (socketRef.current === socket) {
-                socketRef.current = null;
-            }
-        };
+                setConnected(false);
+                setConnectionError(
+                    "Chat connection interrupted."
+                );
+            };
+
+            socket.onclose = () => {
+                if (socketRef.current === socket) {
+                    socketRef.current = null;
+                }
+
+                if (!active) return;
+
+                setConnected(false);
+
+                reconnectTimer = setTimeout(
+                    connect,
+                    RECONNECT_DELAY_MS
+                );
+            };
+        }
+
+        connect();
 
         return () => {
-            socket.close();
+            active = false;
 
-            if (socketRef.current === socket) {
-                socketRef.current = null;
+            clearTimeout(reconnectTimer);
+
+            const socket = socketRef.current;
+
+            socketRef.current = null;
+
+            if (socket) {
+                socket.close();
             }
         };
+
     }, [addMessage]);
 
-    // Scroll to the newest message.
+    // Scroll only inside the chat message container.
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({
-            behavior: "smooth"
-        });
+        const container = messageListRef.current;
+
+        if (container) {
+            container.scrollTop = container.scrollHeight;
+        }
     }, [messages]);
 
     async function sendMessage(event) {
@@ -128,12 +190,12 @@ export default function ChatPanel({ token, user }) {
 
         const messageText = text.trim();
 
-        if (!messageText || sending) {
+        if (!messageText || sending || !token) {
             return;
         }
 
         setSending(true);
-        setError("");
+        setSendError("");
 
         try {
             const response = await fetch(
@@ -150,14 +212,41 @@ export default function ChatPanel({ token, user }) {
                 }
             );
 
-            const data = await response.json();
+            const data = await response.json()
+                .catch(() => null);
 
             if (!response.ok) {
+                if (response.status === 422) {
+                    throw new Error(
+                        data?.message ||
+                        "Your message was rejected by AI moderation."
+                    );
+                }
+
+                if (response.status === 429) {
+                    throw new Error(
+                        "Too many messages. Please wait a few seconds."
+                    );
+                }
+
+                if (
+                    response.status === 401 ||
+                    response.status === 403
+                ) {
+                    throw new Error(
+                        "Please sign in as a fan again."
+                    );
+                }
+
                 throw new Error(
-                    data.message ||
-                    (response.status === 422
-                        ? "Message rejected by moderation."
-                        : "Unable to send message.")
+                    data?.message ||
+                    "Unable to send message. Please try again."
+                );
+            }
+
+            if (!data || data.id == null) {
+                throw new Error(
+                    "Unable to confirm the sent message."
                 );
             }
 
@@ -165,100 +254,275 @@ export default function ChatPanel({ token, user }) {
             setText("");
 
         } catch (err) {
-            setError(err.message);
+            setSendError(err.message);
+
         } finally {
             setSending(false);
         }
     }
 
+    function getInitials(name) {
+        return (name || "Fan")
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((part) => part.charAt(0).toUpperCase())
+            .join("");
+    }
+
+    function formatTime(value) {
+        if (!value) return "";
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) {
+            return "";
+        }
+
+        return date.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+    }
+
     return (
         <section
-            aria-label="Fan chat"
-            style={{
-                border: "1px solid #ddd",
-                borderRadius: "8px",
-                padding: "16px",
-                marginTop: "24px"
-            }}
+            className="fan-chat-panel"
+            aria-labelledby="fan-chat-heading"
         >
-            <h2>Fan Chat</h2>
+            <div className="fan-chat-header">
+                <div>
+                    <span className="fan-chat-eyebrow">
+                        FAN COMMUNITY
+                    </span>
 
-            <p>
-                Chatting as <strong>{user.name}</strong>
-            </p>
+                    <h2 id="fan-chat-heading">
+                        Fan Chat
+                    </h2>
 
-            <div
-                aria-live="polite"
-                aria-relevant="additions"
-                style={{
-                    height: "280px",
-                    overflowY: "auto",
-                    border: "1px solid #eee",
-                    padding: "12px",
-                    marginBottom: "12px"
-                }}
-            >
-                {loading && (
-                    <p role="status">Loading chat history...</p>
-                )}
+                    <p>
+                        Share the excitement with cricket fans.
+                    </p>
+                </div>
 
-                {!loading && messages.length === 0 && (
-                    <p>No messages yet. Start the conversation!</p>
-                )}
-
-                {messages.map((message) => (
-                    <article
-                        key={message.id}
-                        style={{ marginBottom: "12px" }}
-                    >
-                        <strong>{message.userName}</strong>
-                        <p style={{ margin: "4px 0" }}>
-                            {message.text}
-                        </p>
-                        <small>
-                            {new Date(message.createdAt).toLocaleTimeString()}
-                        </small>
-                    </article>
-                ))}
-
-                <div ref={messagesEndRef} />
+                <span
+                    className="fan-chat-header-icon"
+                    aria-hidden="true"
+                >
+                    💬
+                </span>
             </div>
 
-            {error && (
-                <p role="alert" style={{ color: "red" }}>
-                    {error}
+            <div className="fan-chat-toolbar">
+                <div className="fan-chat-profile">
+                    <span className="fan-chat-avatar">
+                        {getInitials(user?.name)}
+                    </span>
+
+                    <div>
+                        <small>Chatting as</small>
+
+                        <strong>
+                            {user?.name || "Fan"}
+                        </strong>
+                    </div>
+                </div>
+
+                <span
+                    role="status"
+                    className={
+                        `fan-chat-status ${
+                            connected
+                                ? "is-connected"
+                                : "is-disconnected"
+                        }`
+                    }
+                >
+                    <span
+                        className="fan-chat-status-dot"
+                        aria-hidden="true"
+                    />
+
+                    {connected
+                        ? "Live"
+                        : "Connecting"}
+                </span>
+            </div>
+
+            {historyError && (
+                <p
+                    className="fan-chat-error"
+                    role="alert"
+                >
+                    {historyError}
                 </p>
             )}
 
-            <form onSubmit={sendMessage}>
+            {connectionError && (
+                <p
+                    className="fan-chat-warning"
+                    role="status"
+                >
+                    {connectionError}
+                    {!connected &&
+                        " Reconnecting automatically."}
+                </p>
+            )}
+
+            <div
+                ref={messageListRef}
+                className="fan-chat-messages"
+                role="log"
+                aria-label="Live fan messages"
+                aria-live="polite"
+                aria-relevant="additions"
+                tabIndex={0}
+            >
+                {loading && (
+                    <p
+                        className="fan-chat-empty"
+                        role="status"
+                    >
+                        Loading chat history...
+                    </p>
+                )}
+
+                {!loading && messages.length === 0 && (
+                    <div className="fan-chat-empty">
+                        <span aria-hidden="true">💬</span>
+
+                        <strong>
+                            Start the conversation
+                        </strong>
+
+                        <p>
+                            Be the first to share your
+                            thoughts about the match.
+                        </p>
+                    </div>
+                )}
+
+                {messages.map((message) => {
+                    const isOwnMessage =
+                        user?.id != null &&
+                        message.userId != null &&
+                        String(message.userId) ===
+                        String(user.id);
+
+                    return (
+                        <article
+                            key={message.id}
+                            className={
+                                `fan-chat-message ${
+                                    isOwnMessage
+                                        ? "is-own-message"
+                                        : ""
+                                }`
+                            }
+                        >
+                            <span
+                                className="fan-chat-avatar"
+                                aria-hidden="true"
+                            >
+                                {getInitials(
+                                    message.userName
+                                )}
+                            </span>
+
+                            <div className="fan-chat-message-content">
+                                <div className="fan-chat-message-meta">
+                                    <strong>
+                                        {isOwnMessage
+                                            ? "You"
+                                            : message.userName}
+                                    </strong>
+
+                                    <small>
+                                        {formatTime(
+                                            message.createdAt
+                                        )}
+                                    </small>
+                                </div>
+
+                                <div className="fan-chat-bubble">
+                                    {message.text}
+                                </div>
+                            </div>
+                        </article>
+                    );
+                })}
+            </div>
+
+            {sendError && (
+                <p
+                    className="fan-chat-error"
+                    role="alert"
+                >
+                    {sendError}
+                </p>
+            )}
+
+            <form
+                className="fan-chat-form"
+                onSubmit={sendMessage}
+            >
                 <label htmlFor="chat-message">
                     Your message
                 </label>
 
-                <div style={{ display: "flex", gap: "8px" }}>
+                <div className="fan-chat-input-row">
                     <input
                         id="chat-message"
                         type="text"
                         value={text}
-                        onChange={(event) => setText(event.target.value)}
+                        onChange={(event) =>
+                            setText(event.target.value)
+                        }
                         maxLength={1000}
-                        placeholder="Write a message..."
+                        placeholder="Share your thoughts..."
+                        disabled={sending}
                         required
-                        style={{
-                            flex: 1,
-                            minWidth: 0,
-                            padding: "10px"
-                        }}
                     />
 
                     <button
                         type="submit"
-                        disabled={sending || !text.trim()}
+                        disabled={
+                            sending || !text.trim()
+                        }
+                        className="fan-chat-send-button"
                     >
                         {sending ? "Sending..." : "Send"}
+                        {!sending && (
+                            <span aria-hidden="true">
+                                {" "}➤
+                            </span>
+                        )}
                     </button>
                 </div>
+
+                <div className="fan-chat-input-footer">
+                    <span>
+                        Keep it friendly. Enjoy the game.
+                    </span>
+
+                    <span>
+                        {text.length}/1000
+                    </span>
+                </div>
             </form>
+
+            <div className="fan-chat-safety">
+                <span aria-hidden="true">🛡</span>
+
+                <div>
+                    <strong>AI-moderated community</strong>
+
+                    <p>
+                        Abusive messages are blocked.
+                        Maximum 5 messages per 10 seconds.
+                    </p>
+                </div>
+            </div>
         </section>
     );
 }

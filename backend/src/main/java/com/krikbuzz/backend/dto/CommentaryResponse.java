@@ -13,7 +13,9 @@ public record CommentaryResponse(
         Integer overNumber,
         Integer ballNumber,
         String commentary,
+        BallCommentary.Source source,
         LocalDateTime createdAt) {
+
     public static CommentaryResponse from(BallCommentary entity) {
 
         return new CommentaryResponse(
@@ -24,6 +26,7 @@ public record CommentaryResponse(
                 entity.getBall().getOverNumber(),
                 entity.getBall().getBallNumber(),
                 entity.getCommentary(),
+                entity.getSource(),
                 entity.getCreatedAt());
     }
 }

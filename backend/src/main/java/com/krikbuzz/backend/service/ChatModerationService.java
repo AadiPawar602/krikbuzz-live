@@ -1,6 +1,8 @@
 
 package com.krikbuzz.backend.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -8,10 +10,17 @@ import java.util.Locale;
 @Service
 public class ChatModerationService {
 
-    private final GeminiService geminiService;
+    private static final Logger logger = LoggerFactory.getLogger(ChatModerationService.class);
 
-    public ChatModerationService(GeminiService geminiService) {
+    private final GeminiService geminiService;
+    private final GroqService groqService;
+
+    public ChatModerationService(
+            GeminiService geminiService,
+            GroqService groqService) {
+
         this.geminiService = geminiService;
+        this.groqService = groqService;
     }
 
     public boolean isMessageAllowed(String message) {
@@ -50,19 +59,71 @@ public class ChatModerationService {
                 </user_message>
                 """.formatted(message);
 
-        String result = geminiService.generateText(prompt);
+        // Primary provider: Groq.
+        if (groqService.isAvailable()) {
 
-        String decision = result.trim().toUpperCase(Locale.ROOT);
+            try {
 
-        if ("ALLOW".equals(decision)) {
-            return true;
+                String result = groqService.generateText(prompt);
+
+                Boolean decision = parseDecision(result);
+
+                if (decision != null) {
+                    return decision;
+                }
+
+                logger.warn(
+                        "Groq returned an invalid moderation decision. "
+                                + "Trying Gemini.");
+
+            } catch (GroqUnavailableException exception) {
+
+                logger.warn(
+                        "Groq moderation unavailable. Trying Gemini: {}",
+                        exception.getMessage());
+            }
         }
 
-        if ("REJECT".equals(decision)) {
-            return false;
+        // Secondary provider: Gemini.
+        try {
+
+            String result = geminiService.generateText(prompt);
+
+            Boolean decision = parseDecision(result);
+
+            if (decision != null) {
+                return decision;
+            }
+
+            logger.warn(
+                    "Gemini returned an invalid moderation decision.");
+
+        } catch (GeminiUnavailableException exception) {
+
+            logger.warn(
+                    "Gemini moderation unavailable.");
         }
 
-        throw new IllegalStateException(
-                "Gemini returned an invalid moderation decision");
+        // Fail closed: never approve an unmoderated message.
+        throw new GeminiUnavailableException(
+                "AI moderation is temporarily unavailable. "
+                        + "Please try again later.");
+    }
+
+    private Boolean parseDecision(String result) {
+
+        if (result == null || result.isBlank()) {
+            return null;
+        }
+
+        String decision = result
+                .trim()
+                .toUpperCase(Locale.ROOT);
+
+        return switch (decision) {
+            case "ALLOW" -> true;
+            case "REJECT" -> false;
+            default -> null;
+        };
     }
 }
